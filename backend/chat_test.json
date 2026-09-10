@@ -1,0 +1,16 @@
+﻿{
+    "reply":  "An internal error occurred while processing your request.",
+    "state":  {
+                  "tool_called":  null,
+                  "tool_args":  {
+
+                                },
+                  "tool_raw_result":  {
+                                          "error":  "Error code: 400 - {\u0027error\u0027: {\u0027code\u0027: \u00271214\u0027, \u0027message\u0027: \u0027The messages parameter is illegal. Please check the documentation.\u0027}}",
+                                          "trace":  "Traceback (most recent call last):\n  File \"D:\\MOVIES\\Banking_agent\\adk\\agent.py\", line 259, in run_agent\n    response = _client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\Python312\\Lib\\site-packages\\openai\\_utils\\_utils.py\", line 286, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\Python312\\Lib\\site-packages\\openai\\resources\\chat\\completions\\completions.py\", line 1204, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"D:\\Python312\\Lib\\site-packages\\openai\\_base_client.py\", line 1297, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\Python312\\Lib\\site-packages\\openai\\_base_client.py\", line 1070, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.BadRequestError: Error code: 400 - {\u0027error\u0027: {\u0027code\u0027: \u00271214\u0027, \u0027message\u0027: \u0027The messages parameter is illegal. Please check the documentation.\u0027}}\n"
+                                      },
+                  "dialog_state":  {
+
+                                   }
+              }
+}

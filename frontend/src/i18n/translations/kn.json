@@ -1,0 +1,165 @@
+{
+  "common": {
+    "back": "ಹಿಂದೆ"
+  },
+  "languages": {
+    "en": "ಇಂಗ್ಲಿಷ್",
+    "ko": "ಕೊರಿಯನ್"
+  },
+  "timeOfDay": {
+    "morning": "ಬೆಳಿಗ್ಗೆ",
+    "afternoon": "ಮಧ್ಯಾಹ್ನ",
+    "evening": "ಸಂಜೆ"
+  },
+  "home": {
+    "greeting": "ಶುಭ {{timeOfDay}}! {{name}}",
+    "subtitle": "ಇಂದು ನಾನು ನಿಮಗೆ ಏನು ಮಾಡಬಹುದು?",
+    "yourBalance": "ನಿಮ್ಮ ಬಾಕಿ",
+    "creditCard": "ಕ್ರೆಡಿಟ್ ಕಾರ್ಡ್",
+    "primary": "ಪ್ರಾಥಮಿಕ",
+    "savingsLine": "ಉಳಿತಾಯ - {{accountNo}}",
+    "finance": "ಹಣಕಾಸು",
+    "myTransactions": "ನನ್ನ ವಹಿವಾಟುಗಳು",
+    "financeAnalysis": "ಹಣಕಾಸು ವಿಶ್ಲೇಷಣೆ",
+    "myBudget": "ನನ್ನ ಬಜೆಟ್",
+    "voiceCtaTitle": "AI-ಚಾಲಿತ ಬ್ಯಾಂಕಿಂಗ್ ಅನ್ನು ಸಕ್ರಿಯಗೊಳಿಸಿ — ಮಾತನಾಡಿದರೆ ಸಾಕು.",
+    "startTalking": "ಮಾತನಾಡಲು ಪ್ರಾರಂಭಿಸಿ",
+    "currentLoans": "ಪ್ರಸ್ತುತ ಸಾಲಗಳು",
+    "accountNo": "ಖಾತೆ ಸಂಖ್ಯೆ : {{accountNo}}",
+    "expireOn": "ಅವಧಿ ಮುಗಿಯುವುದು : {{date}}",
+    "ratePa": "ಬಡ್ಡಿ {{rate}}% ವಾರ್ಷಿಕ"
+  },
+  "chat": {
+    "title": "Finny",
+    "statusOnline": "ಆನ್‌ಲೈನ್",
+    "statusAssistant": "ನಿಮ್ಮ ಬ್ಯಾಂಕಿಂಗ್ ಸಹಾಯಕ",
+    "welcome": "ಮತ್ತೆ ಸ್ವಾಗತ, {{name}}! 👋\n\nನಾನು Finny, ನಿಮ್ಮ ವೈಯಕ್ತಿಕ ಬ್ಯಾಂಕಿಂಗ್ ಸಹಾಯಕ. ಬಾಕಿ ಪರಿಶೀಲಿಸಲು, ಹಣ ವರ್ಗಾಯಿಸಲು, ಖರ್ಚುಗಳನ್ನು ಟ್ರ್ಯಾಕ್ ಮಾಡಲು ಮತ್ತು ಇನ್ನೂ ಹೆಚ್ಚಿನದಕ್ಕೆ ನಾನು ಸಹಾಯ ಮಾಡಬಲ್ಲೆ!\n\nಇಂದು ನೀವು ಏನು ಮಾಡಲು ಬಯಸುತ್ತೀರಿ?",
+    "quickActionsTitle": "ತ್ವರಿತ ಕ್ರಿಯೆಗಳು",
+    "quickActions": {
+      "balance": "💰 ಬಾಕಿ ಪರಿಶೀಲಿಸಿ",
+      "transactions": "📜 ವಹಿವಾಟುಗಳು",
+      "transfer": "💸 500 ವರ್ಗಾಯಿಸಿ"
+    },
+    "quickMessages": {
+      "balance": "ಖಾತೆ 101 ರ ಬಾಕಿ ಎಷ್ಟು?",
+      "transactions": "ಖಾತೆ 101 ರ ಇತ್ತೀಚಿನ ವಹಿವಾಟುಗಳನ್ನು ತೋರಿಸಿ",
+      "transfer": "ಖಾತೆ 101 ರಿಂದ 102 ಕ್ಕೆ 500 ವರ್ಗಾಯಿಸಿ"
+    },
+    "inputPlaceholder": "ಸಂದೇಶವನ್ನು ಟೈಪ್ ಮಾಡಿ...",
+    "send": "ಕಳುಹಿಸಿ",
+    "typing": "Finny ಟೈಪ್ ಮಾಡುತ್ತಿದೆ...",
+    "fallbackSorry": "ಕ್ಷಮಿಸಿ, ಅದು ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ.",
+    "errorReachAssistant": "ಬ್ಯಾಂಕಿಂಗ್ ಸಹಾಯಕರನ್ನು ತಲುಪಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
+    "errorDetails": "ವಿವರಗಳು: {{details}}",
+    "errorUnknown": "ಅಜ್ಞಾತ ದೋಷ"
+  },
+  "accounts": {
+    "title": "ನನ್ನ ಖಾತೆಗಳು",
+    "totalNetWorth": "ಒಟ್ಟು ನಿವ್ವಳ ಮೌಲ್ಯ",
+    "thisMonthChange": "+₹2,345.00 ಈ ತಿಂಗಳು",
+    "types": {
+      "checking": "ಚೆಕಿಂಗ್",
+      "savings": "ಉಳಿತಾಯ",
+      "credit": "ಕ್ರೆಡಿಟ್"
+    },
+    "currentBalance": "ಪ್ರಸ್ತುತ ಬಾಕಿ",
+    "availableBalance": "ಲಭ್ಯವಿರುವ ಬಾಕಿ",
+    "owedSuffix": "ಬಾಕಿ",
+    "creditLimit": "ಕ್ರೆಡಿಟ್ ಮಿತಿ",
+    "apy": "APY",
+    "quickStats": {
+      "title": "ತ್ವರಿತ ಅಂಕಿಅಂಶಗಳು",
+      "incomeThisMonth": "ಈ ತಿಂಗಳ ಆದಾಯ",
+      "spentThisMonth": "ಈ ತಿಂಗಳು ಖರ್ಚು",
+      "transfers": "ವರ್ಗಾವಣೆಗಳು",
+      "totalSavings": "ಒಟ್ಟು ಉಳಿತಾಯ"
+    }
+  },
+  "transactions": {
+    "title": "ವಹಿವಾಟುಗಳು",
+    "searchPlaceholder": "ವಹಿವಾಟುಗಳನ್ನು ಹುಡುಕಿ...",
+    "filters": {
+      "all": "ಎಲ್ಲಾ",
+      "income": "ಆದಾಯ",
+      "expense": "ಖರ್ಚುಗಳು",
+      "transfer": "ವರ್ಗಾವಣೆಗಳು"
+    },
+    "today": "ಇಂದು",
+    "yesterday": "ನಿನ್ನೆ",
+    "emptyTitle": "ಯಾವುದೇ ವಹಿವಾಟುಗಳು ಕಂಡುಬಂದಿಲ್ಲ",
+    "emptySubtitleSearch": "ಬೇರೆ ಹುಡುಕಾಟವನ್ನು ಪ್ರಯತ್ನಿಸಿ.",
+    "emptySubtitleDefault": "ವಹಿವಾಟುಗಳು ಇಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ.",
+    "completed": "ಪೂರ್ಣಗೊಂಡಿದೆ"
+  },
+  "budget": {
+    "title": "ಬಜೆಟ್",
+    "tabs": {
+      "daily": "ದೈನಂದಿನ",
+      "week": "ವಾರ",
+      "month": "ತಿಂಗಳು",
+      "year": "ವರ್ಷ"
+    },
+    "monthsShort": [
+      "ಜೂನ್",
+      "ಜುಲೈ",
+      "ಆಗ",
+      "ಸೆಪ್",
+      "ಅಕ್ಟೋ",
+      "ನವೆಂ",
+      "ಡಿಸೆಂ",
+      "ಜನ",
+      "ಫೆಬ್ರ"
+    ],
+    "monthTitle": "ಫೆಬ್ರವರಿ",
+    "rows": {
+      "budget": "ಬಜೆಟ್",
+      "costs": "ಖರ್ಚುಗಳು",
+      "save": "ಉಳಿತಾಯ"
+    },
+    "monthlyGoal": "ಮಾಸಿಕ ಗುರಿ",
+    "reached": "ತಲುಪಿದೆ"
+  },
+  "statistics": {
+    "title": "ಅಂಕಿಅಂಶಗಳು",
+    "amountSpentThisWeek": "ಈ ವಾರ ಖರ್ಚು ಮಾಡಿದ ಮೊತ್ತ",
+    "amountSpentThisMonth": "ಈ ತಿಂಗಳು ಖರ್ಚು ಮಾಡಿದ ಮೊತ್ತ",
+    "amountSpentThisYear": "ಈ ವರ್ಷ ಖರ್ಚು ಮಾಡಿದ ಮೊತ್ತ",
+    "today": "ಇಂದು",
+    "masterCard": "ಮಾಸ್ಟರ್ ಕಾರ್ಡ್"
+  },
+  "profile": {
+    "title": "ಪ್ರೊಫೈಲ್",
+    "sections": {
+      "account": "ಖಾತೆ",
+      "preferences": "ಆದ್ಯತೆಗಳು",
+      "support": "ಬೆಂಬಲ"
+    },
+    "items": {
+      "personalInfo": "ವೈಯಕ್ತಿಕ ಮಾಹಿತಿ",
+      "security": "ಭದ್ರತೆ",
+      "paymentMethods": "ಪಾವತಿ ವಿಧಾನಗಳು",
+      "statements": "ಸ್ಟೇಟ್‌ಮೆಂಟ್‌ಗಳು",
+      "kyc": "KYC",
+      "notifications": "ಅಧಿಸೂಚನೆಗಳು",
+      "biometricLogin": "ಬಯೋಮೆಟ್ರಿಕ್ ಲಾಗಿನ್",
+      "darkMode": "ಡಾರ್ಕ್ ಮೋಡ್",
+      "language": "ಭಾಷೆ",
+      "helpCenter": "ಸಹಾಯ ಕೇಂದ್ರ",
+      "contactSupport": "ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ",
+      "rateApp": "ಆ್ಯಪ್ ಅನ್ನು ರೇಟ್ ಮಾಡಿ",
+      "about": "ಕುರಿತು"
+    },
+    "badges": {
+      "darkModeOn": "ಆನ್"
+    },
+    "premiumMember": "ಪ್ರೀಮಿಯಂ ಸದಸ್ಯ",
+    "quickStats": {
+      "accounts": "ಖಾತೆಗಳು",
+      "yearsMember": "ಸದಸ್ಯತ್ವ ವರ್ಷಗಳು",
+      "transactions": "ವಹಿವಾಟುಗಳು"
+    },
+    "logout": "ಲಾಗ್ ಔಟ್",
+    "version": "Finny Banking v1.0.0",
+    "languageModalTitle": "ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ"
+  }
+}

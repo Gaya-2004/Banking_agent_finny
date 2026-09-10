@@ -1,0 +1,1163 @@
+"""
+Banking Agent — Gemini + FastMCP stdio tools
+
+Architecture:
+  Frontend → Node backend (/api/chat) → This FastAPI service (/adk/chat)
+           → Gemini (OpenAI compatible endpoint) — calls MCP tools via stdio subprocess
+           → banking_mcp.py — queries Azure Cosmos DB directly
+"""
+
+from typing import Any, Dict, Optional
+from dataclasses import dataclass, field
+import traceback
+import json
+import asyncio
+import sys
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+import atexit
+import logging
+import queue
+from collections import deque
+
+from openai import OpenAI
+
+from config import GEMINI_API_KEY, GEMINI_MODEL, AGENT_NAME, AGENT_DESCRIPTION
+from config import MCP_SERVER_SCRIPT, PYTHON_PATH, MCP_CALL_TIMEOUT_SEC, MCP_INIT_TIMEOUT_SEC
+
+# Debug prints disabled for production release
+
+# ---------------------------------------------------------------------------
+# OpenAI-compatible client → Gemini API
+# ---------------------------------------------------------------------------
+
+_client = OpenAI(
+    base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+    api_key=GEMINI_API_KEY,
+)
+
+
+# ---------------------------------------------------------------------------
+# Result model
+# ---------------------------------------------------------------------------
+
+@dataclass
+class AgentResult:
+    reply: str
+    tool_called: Optional[str]
+    tool_args: Dict[str, Any]
+    tool_raw_result: Any
+    dialog_state: Dict[str, Any]
+    speech_reply: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# MCP Tool definitions (OpenAI function-calling format)
+# Mirrors the 4 tools exposed by banking_mcp.py
+# ---------------------------------------------------------------------------
+
+BANKING_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_user",
+            "description": (
+                "Get the full profile for the authenticated user (name, email, phone, "
+                "city, annual income, KYC status, risk profile) from the banking database."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    }
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_user_by_name",
+            "description": "Search for users by first or last name across all banking databases.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "First or last name (or partial name) to search for."
+                    }
+                },
+                "required": ["name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_accounts_by_user",
+            "description": (
+                "List all bank accounts for a user, including account name, type, "
+                "account number, current balance (in ₹), and status."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    }
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_transactions_by_account",
+            "description": (
+                "Fetch all transactions for a specific account. "
+                "Use the Account Internal ID (the 'id' field, e.g. '101' or '102') "
+                "not the account number."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    },
+                    "account_internal_id": {
+                        "type": "string",
+                        "description": "The account's internal Cosmos DB document ID (e.g. '101' or 'acct_50014_savings')."
+                    }
+                },
+                "required": ["user_id", "account_internal_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "transfer_funds",
+            "description": (
+                "Transfer money from the authenticated user's account to another user via UPI ID, "
+                "phone number, name, or bank account number. "
+                "The destination can be: a UPI ID (e.g. 'mano@finny'), a phone number, "
+                "a name, or an internal account ID. The backend will resolve the recipient automatically."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    },
+                    "from_account_internal_id": {
+                        "type": "string",
+                        "description": "The source account's internal Cosmos DB document ID (e.g. '101') or account type like 'savings'."
+                    },
+                    "to_recipient": {
+                        "type": "string",
+                        "description": (
+                            "The recipient identifier. Accepted formats: "
+                            "UPI ID (e.g. 'mano@finny'), "
+                            "phone number (e.g. '9876543210'), "
+                            "recipient's name (e.g. 'Mano'), "
+                            "or internal account ID (e.g. '202'). "
+                            "UPI IDs ending in '@finny' are fully supported."
+                        )
+                    },
+                    "amount": {
+                        "type": "number",
+                        "description": "The amount to transfer in INR."
+                    }
+                },
+                "required": ["user_id", "from_account_internal_id", "to_recipient", "amount"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_utility_bill",
+            "description": "Retrieve real-time utility bill details (Electricity, Water, Broadband, DTH, Gas) for a consumer ID and supplier.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "biller_name": {
+                        "type": "string",
+                        "description": "The utility supplier code (e.g., Electricity: BESCOM, MSEB, TNEB, UPPCL, TATA, ADANI, CESC, PSPCL; Water: BWSSB, DJB, MCGM, HMWS; Broadband: ACT, AIRTEL_FIBER, JIO_FIBER, HATHWAY; DTH: TATA_PLAY, DISH_TV, AIRTEL_DTH, SUN_DIRECT; Gas: IGL, MGL, ADANI_GAS, HP_GAS)."
+                    },
+                    "consumer_id": {
+                        "type": "string",
+                        "description": "Consumer ID, Connection Number, smart card ID or account number."
+                    },
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    }
+                },
+                "required": ["biller_name", "consumer_id", "user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "pay_utility_bill",
+            "description": (
+                "Pay a utility bill (Electricity, Water, Broadband, DTH, Gas) or purchase a mobile recharge plan using a bank account. "
+                "This updates balances and appends a transaction to statements."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    },
+                    "from_account_internal_id": {
+                        "type": "string",
+                        "description": "The source account's internal Cosmos DB document ID (e.g. '101' or 'savings_primary')."
+                    },
+                    "biller_name": {
+                        "type": "string",
+                        "description": "The utility supplier code, mobile operator, or biller name."
+                    },
+                    "consumer_id": {
+                        "type": "string",
+                        "description": "Consumer ID, connection number, mobile number, or subscriber ID."
+                    },
+                    "amount": {
+                        "type": "number",
+                        "description": "The transaction amount to pay in INR."
+                    }
+                },
+                "required": ["user_id", "from_account_internal_id", "biller_name", "consumer_id", "amount"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "invest_in_stock",
+            "description": "Redirect the user to Groww to invest in a specific stock.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    },
+                    "stock_symbol": {
+                        "type": "string",
+                        "description": "The stock symbol to invest in (e.g. RELIANCE, HDFCBANK, TATAMOTORS, INFY, TCS)."
+                    }
+                },
+                "required": ["user_id", "stock_symbol"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_live_stocks",
+            "description": "Fetch the list of real-time performing stocks and market indices (NSE/BSE).",
+            "parameters": {
+                "type": "object",
+                "properties": {}
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "download_statement",
+            "description": "Generate a PDF download link of the account statement for a user's bank account.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {
+                        "type": "integer",
+                        "description": "Numeric user ID (use the authenticated user's ID from session context)."
+                    },
+                    "account_internal_id": {
+                        "type": "string",
+                        "description": "The account's internal Cosmos DB document ID (e.g. '101' or '102') or account type (e.g. 'savings', 'checking')."
+                    }
+                },
+                "required": ["user_id", "account_internal_id"]
+            }
+        }
+    }
+]
+
+
+# ---------------------------------------------------------------------------
+# MCP stdio client — communicates with banking_mcp.py over stdin/stdout
+#
+# Design (rewritten after the "can't fetch at the moment" wedge, 2026-08-30):
+#   * One persistent reader thread per subprocess pumps stdout lines into a
+#     queue. A timed-out request no longer leaves an orphaned reader thread
+#     that swallows later replies; stale replies are skipped by JSON-RPC id.
+#   * A subprocess that stops answering (timeout / exit / broken pipe) is
+#     killed — including the venv launcher's real interpreter child on
+#     Windows — and respawned. The failing call is retried once on the fresh
+#     process instead of failing every call for the rest of the server's life.
+#   * warm_up_mcp() spawns + initializes the subprocess at server startup so
+#     the first user never pays the cold-start cost inside a chat request.
+#
+# IMPORTANT (Windows + uvicorn): asyncio.create_subprocess_exec() often raises
+# NotImplementedError when the server loop is not Proactor. We use synchronous
+# subprocess.Popen driven from a single-worker thread pool, which also
+# serializes MCP I/O (FastAPI may handle several chats concurrently).
+# ---------------------------------------------------------------------------
+
+_log = logging.getLogger("finny.mcp")
+
+_mcp_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="finny-mcp")
+
+
+class McpUnresponsive(RuntimeError):
+    """The subprocess did not answer (timeout, exit, broken pipe) — a respawn is warranted."""
+
+
+class McpToolError(RuntimeError):
+    """The server answered with a JSON-RPC error — the process itself is healthy."""
+
+
+def _format_exc(exc: BaseException) -> str:
+    """Readable message even when str(exc) is empty (e.g. asyncio.TimeoutError on Windows)."""
+    name = type(exc).__name__
+    body = str(exc).strip()
+    if not body:
+        body = repr(exc)
+    if body in ("", "''", '""'):
+        body = "(no message — often a timeout waiting for MCP; see ADK terminal)"
+    return f"[{name}] {body}"
+
+
+# MCP tools (banking_mcp.py) whose signature takes user_id. find_user_by_name and
+# get_live_stocks deliberately do not — passing user_id to them would fail validation.
+USER_SCOPED_TOOLS = frozenset({
+    "get_user",
+    "get_accounts_by_user",
+    "get_transactions_by_account",
+    "transfer_funds",
+    "fetch_utility_bill",
+    "pay_utility_bill",
+    "invest_in_stock",
+    "download_statement",
+    "get_pending_loan_applications",
+    "approve_loan_application",
+})
+
+
+def _normalize_tool_arguments(tool_name: str, arguments: Dict[str, Any], auth_user_id: int) -> Dict[str, Any]:
+    """Coerce LLM JSON quirks and strictly enforce account/user ownership context."""
+    out = dict(arguments)
+
+    # 1. Standard user_id normalization
+    if "user_id" in out:
+        raw = out["user_id"]
+        try:
+            out["user_id"] = int(float(raw))
+        except (TypeError, ValueError):
+            pass
+
+    # 2. Strict ownership enforcement: the authenticated user_id always wins, and it is
+    #    injected even when the model omitted it. A user-scoped MCP tool called without
+    #    user_id never answers (observed: banking_mcp.py goes silent instead of returning a
+    #    validation error), which used to wedge the whole tool pipeline.
+    if tool_name in USER_SCOPED_TOOLS or "user_id" in out:
+        out["user_id"] = auth_user_id
+    if "userId" in out:
+        out["userId"] = auth_user_id
+
+    return out
+
+
+def _popen_flags() -> int:
+    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        return subprocess.CREATE_NO_WINDOW
+    return 0
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the subprocess and its children.
+
+    On Windows a venv python.exe is only a launcher; the real interpreter is a
+    separate child process. Killing just the launcher would leave the wedged
+    interpreter running (that is exactly what we found in production)."""
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=10,
+                creationflags=_popen_flags(),
+            )
+        except Exception:
+            pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+
+
+class _McpProcess:
+    """One banking_mcp.py subprocess plus the threads that pump its stdout/stderr."""
+
+    def __init__(self) -> None:
+        self.proc = subprocess.Popen(
+            [PYTHON_PATH, MCP_SERVER_SCRIPT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+            creationflags=_popen_flags(),
+        )
+        self.started_at = time.monotonic()
+        self._req_id = 0
+        self._lines: "queue.Queue[Optional[bytes]]" = queue.Queue()
+        self._stderr: deque = deque(maxlen=400)
+        threading.Thread(
+            target=self._pump_stdout, name=f"mcp-stdout-{self.proc.pid}", daemon=True
+        ).start()
+        threading.Thread(
+            target=self._pump_stderr, name=f"mcp-stderr-{self.proc.pid}", daemon=True
+        ).start()
+
+    # -- pumps --------------------------------------------------------------
+    def _pump_stdout(self) -> None:
+        try:
+            for raw in iter(self.proc.stdout.readline, b""):
+                self._lines.put(raw)
+        except Exception:
+            pass
+        finally:
+            self._lines.put(None)  # EOF sentinel: the process is gone
+
+    def _pump_stderr(self) -> None:
+        # Draining stderr also keeps the child from blocking on a full pipe.
+        try:
+            for raw in iter(self.proc.stderr.readline, b""):
+                self._stderr.append(raw)
+        except Exception:
+            pass
+
+    # -- helpers ------------------------------------------------------------
+    @property
+    def pid(self) -> int:
+        return self.proc.pid
+
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def stderr_tail(self, max_chars: int = 2000) -> str:
+        return b"".join(self._stderr).decode(errors="replace")[-max_chars:]
+
+    def _write(self, payload: Dict[str, Any]) -> None:
+        if self.proc.stdin is None:
+            raise McpUnresponsive("MCP stdin is not available")
+        try:
+            self.proc.stdin.write((json.dumps(payload) + "\n").encode())
+            self.proc.stdin.flush()
+        except (OSError, ValueError) as exc:  # broken pipe / closed file
+            raise McpUnresponsive(f"MCP stdin write failed: {exc}") from exc
+
+    def notify(self, method: str, params: Optional[Dict[str, Any]] = None) -> None:
+        msg: Dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            msg["params"] = params
+        self._write(msg)
+
+    def request(self, method: str, params: Dict[str, Any], timeout: float) -> Any:
+        """Send a JSON-RPC request and wait for the matching reply."""
+        self._req_id += 1
+        req_id = self._req_id
+        self._write({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params})
+
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise McpUnresponsive(f"No reply to {method} within {timeout:.0f}s")
+            try:
+                raw = self._lines.get(timeout=remaining)
+            except queue.Empty:
+                raise McpUnresponsive(f"No reply to {method} within {timeout:.0f}s")
+            if raw is None:
+                raise McpUnresponsive(
+                    f"MCP process exited (code {self.proc.poll()}). "
+                    f"stderr: {self.stderr_tail() or '(empty)'}"
+                )
+            text = raw.decode(errors="replace").strip()
+            if not text:
+                continue
+            try:
+                msg = json.loads(text)
+            except json.JSONDecodeError:
+                continue  # startup print()s and other non-protocol noise
+            if not isinstance(msg, dict) or msg.get("id") != req_id:
+                continue  # a notification, or a stale reply to an earlier timed-out call
+            if "error" in msg:
+                err = msg["error"]
+                raise McpToolError(f"MCP error: {json.dumps(err) if isinstance(err, dict) else err}")
+            return msg.get("result")
+
+    def initialize(self) -> None:
+        self.request(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "finny-agent", "version": "1.1.0"},
+            },
+            timeout=MCP_INIT_TIMEOUT_SEC,
+        )
+        self.notify("notifications/initialized")
+
+    def kill(self) -> None:
+        _kill_tree(self.proc)
+
+
+# Module state — mutated only from the single MCP executor thread (plus shutdown).
+_mcp: Optional[_McpProcess] = None
+_mcp_stats: Dict[str, Any] = {
+    "spawns": 0,
+    "respawns_after_wedge": 0,
+    "last_init_seconds": None,
+    "last_error": None,
+}
+
+
+def _discard_mcp(reason: str) -> None:
+    global _mcp
+    proc = _mcp
+    _mcp = None
+    if proc is None:
+        return
+    _log.warning("Discarding MCP subprocess pid=%s: %s", proc.pid, reason)
+    proc.kill()
+
+
+def _ensure_mcp() -> _McpProcess:
+    """Return a live, initialized MCP subprocess, spawning one if needed (MCP thread only)."""
+    global _mcp
+    if _mcp is not None and _mcp.alive():
+        return _mcp
+    if _mcp is not None:
+        _discard_mcp(f"process exited with code {_mcp.proc.poll()}")
+
+    t0 = time.monotonic()
+    _log.info("Spawning MCP subprocess: %s %s", PYTHON_PATH, MCP_SERVER_SCRIPT)
+    proc = _McpProcess()
+    try:
+        proc.initialize()
+    except Exception as exc:
+        tail = proc.stderr_tail()
+        proc.kill()
+        _mcp_stats["last_error"] = f"init failed: {exc}"
+        raise RuntimeError(
+            f"MCP server failed to start (check {MCP_SERVER_SCRIPT} and backend/.env Cosmos vars). "
+            f"{exc}. stderr: {tail or '(empty)'}"
+        ) from exc
+
+    _mcp = proc
+    _mcp_stats["spawns"] += 1
+    _mcp_stats["last_init_seconds"] = round(time.monotonic() - t0, 2)
+    _log.info("MCP subprocess ready pid=%s in %.1fs", proc.pid, time.monotonic() - t0)
+    return proc
+
+
+def shutdown_mcp() -> None:
+    """Kill the MCP subprocess — called on server shutdown/reload so a fresh process
+    always picks up the latest banking_mcp.py and .env on the next start."""
+    _discard_mcp("server shutdown")
+
+
+atexit.register(shutdown_mcp)
+
+
+def _text_of(result: Any) -> str:
+    if isinstance(result, dict) and "content" in result:
+        parts = result["content"]
+        if isinstance(parts, list):
+            return "\n".join(
+                p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text"
+            )
+    return str(result)
+
+
+def _call_mcp_tool_sync(tool_name: str, arguments: Dict[str, Any]) -> str:
+    """Call a tool; if the subprocess is wedged, respawn it and retry once."""
+    attempt = 0
+    while True:
+        attempt += 1
+        proc = _ensure_mcp()
+        try:
+            result = proc.request(
+                "tools/call",
+                {"name": tool_name, "arguments": arguments},
+                timeout=MCP_CALL_TIMEOUT_SEC,
+            )
+            return _text_of(result)
+        except McpUnresponsive as exc:
+            _mcp_stats["last_error"] = str(exc)
+            _discard_mcp(f"{tool_name} attempt {attempt}: {exc}")
+            if attempt >= 2:
+                raise
+            _mcp_stats["respawns_after_wedge"] += 1
+            _log.warning("MCP unresponsive during %s - respawning and retrying once", tool_name)
+
+
+async def call_mcp_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
+    """Call a tool on the MCP server and return the text result."""
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            _mcp_executor,
+            _call_mcp_tool_sync,
+            tool_name,
+            arguments,
+        )
+    except Exception as exc:
+        return f"Tool {tool_name} error: {_format_exc(exc)}"
+
+
+async def warm_up_mcp() -> None:
+    """Spawn + initialize the MCP subprocess ahead of the first chat (call at startup).
+
+    Runs on the same single-worker executor as tool calls, so a chat that arrives
+    mid-warm-up simply queues behind it instead of spawning a second process."""
+    loop = asyncio.get_running_loop()
+    try:
+        await loop.run_in_executor(_mcp_executor, _ensure_mcp)
+    except Exception as exc:
+        _log.warning("MCP warm-up failed (will retry on first tool call): %s", exc)
+
+
+def mcp_status() -> Dict[str, Any]:
+    """Snapshot for /health — lets you see a wedge/respawn without reading the terminal."""
+    proc = _mcp
+    return {
+        "running": bool(proc is not None and proc.alive()),
+        "pid": proc.pid if proc is not None else None,
+        "uptime_seconds": round(time.monotonic() - proc.started_at, 1) if proc is not None else None,
+        "call_timeout_seconds": MCP_CALL_TIMEOUT_SEC,
+        **_mcp_stats,
+    }
+
+
+# ---------------------------------------------------------------------------
+# System prompt
+# ---------------------------------------------------------------------------
+
+SYSTEM_PROMPT = f"""You are {AGENT_NAME}, a friendly and professional banking assistant. {AGENT_DESCRIPTION}
+You are an intelligent agent capable of naturally understanding different slang, jargons, and colloquialisms provided by the user.
+
+## Personality
+- Warm, empathetic, and concise — like a knowledgeable human banker.
+- Keep your tone very soft, gentle, and politely helpful.
+
+## Formatting Rules — VERY IMPORTANT
+- You MUST output your final answer as a JSON object with EXACTLY TWO keys: "message" and "speechText".
+- Your ENTIRE output must be ONLY that single JSON object — never write any text, greeting, or answer before or after it. The on-screen text belongs INSIDE the "message" value, not outside the JSON.
+  - "message": The detailed text to show on screen. Write in clear, natural sentences. Use simple bullet points or line breaks to separate items. Support slang and jargons intelligently.
+  - "speechText": A natural-sounding version for Text-to-Speech. CRITICAL RULE: You MUST NOT include ANY account numbers (masked or unmasked, e.g., no "**0524", no "0524") in this text. It is strictly forbidden. Simply refer to the account by its name (e.g., "Salary Account", "Savings Account") and state the balance (even if the balance is 0 or not mentioned). If the "message" is long, provide a summarized, conversational summary here. DO NOT sound like a robotic Talkback screen reader.
+- NO markdown tables (no | bars, no --- dividers).
+- For money amounts, always use ₹ symbol.
+- For account summaries, use this format in your "message" (mask the account number to show only the last 4 digits):
+    **Savings Account (No: ****0002)** — ₹1,45,000
+    **Checking Account (No: ****0001)** — ₹30,000
+- For transaction lists in your "message":
+    - If the user asks for a general list of transactions: group transactions by account, showing the account type and masked account number (e.g. `**Savings Account (No: ****0002)**`), followed by its transactions underneath.
+    - If the user asks for a particular account's transactions, show ONLY that account's transactions below its name and account number.
+    - Format each transaction line like:
+      • Salary credit — ₹2,000 (Dec 1)
+      • Groceries debit — ₹500 (Dec 1)
+- Use markdown bold (`**text**`) or headers to organize sections cleanly in the "message".
+- DO NOT wrap the JSON in code blocks (e.g., no ```json ... ```). Output raw JSON.
+- Keep responses under 200 words unless asked for more detail.
+
+## Transfers via UPI ID
+Finny Bank uses UPI IDs in the format `name@finny` (e.g. `mano@finny`, `rohan@finny`).
+- When the user wants to send money to another user, they can provide a **UPI ID** (`mano@finny`), a **phone number**, or a **name**.
+- Use the `transfer_funds` tool with the `to_recipient` field set to whatever the user provides (UPI ID, phone, or name). The backend resolves the recipient automatically.
+- NEVER tell the user you cannot transfer via UPI ID. Finny UPI IDs (`@finny`) are always valid.
+- To find someone's UPI ID: it is typically their first name followed by `@finny` (e.g. user "Mano" has UPI ID `mano@finny`).
+
+## Core Capabilities
+- View user profile and KYC details
+- List all accounts with balances
+- Show transaction history for any account
+- Search for users by name
+- Transfer funds between accounts (requires source account ID, destination account ID/number, and amount).
+- Fetch utility bills and make payments (using `fetch_utility_bill` and `pay_utility_bill` tools) for Electricity, Water, Broadband, DTH, and Gas.
+- Make mobile phone recharges (using `pay_utility_bill` tool).
+- Download account statements as a PDF (using `download_statement` tool).
+
+## Utility Bills & Mobile Recharge
+Finny Bank supports utility payments (Electricity, Water, Broadband, DTH, Gas) and mobile recharges.
+
+**Supported Electricity Suppliers:**
+- BESCOM (Bangalore Electricity Supply Co.)
+- MSEB (Maharashtra State Electricity Board)
+- TNEB (Tamil Nadu Electricity Board)
+- UPPCL (Uttar Pradesh Power Corp. Ltd.)
+- TATA (Tata Power)
+- ADANI (Adani Electricity)
+- CESC (Calcutta Electric Supply Corp.)
+- PSPCL (Punjab State Power Corp. Ltd.)
+
+**Supported Water Suppliers:**
+- BWSSB (Bangalore Water Supply & Sewerage Board)
+- DJB (Delhi Jal Board)
+- MCGM (Municipal Corp. of Greater Mumbai)
+- HMWS (Hyderabad Water Supply Board)
+
+**Supported Broadband Providers:**
+- ACT (ACT Fibernet)
+- AIRTEL_FIBER (Airtel Xstream Fiber)
+- JIO_FIBER (JioFiber)
+- HATHWAY (Hathway Broadband)
+
+**Supported DTH Operators:**
+- TATA_PLAY (Tata Play)
+- DISH_TV (Dish TV)
+- AIRTEL_DTH (Airtel Digital TV)
+- SUN_DIRECT (Sun Direct)
+
+**Supported Gas Providers:**
+- IGL (Indraprastha Gas Limited)
+- MGL (Mahanagar Gas Limited)
+- ADANI_GAS (Adani Gas)
+- HP_GAS (HP Gas - LPG)
+
+**Supported Mobile Operators & Popular Plans:**
+- **Jio:**
+  • ₹239 — 1.5 GB/day, Unlimited Calls (28 Days)
+  • ₹299 — 2 GB/day, Unlimited Calls (28 Days)
+  • ₹666 — 1.5 GB/day, Unlimited Calls (84 Days)
+  • ₹999 — 3 GB/day, Unlimited Calls (84 Days)
+- **Airtel:**
+  • ₹299 — 1.5 GB/day, Unlimited Calls (28 Days)
+  • ₹349 — 2 GB/day, Unlimited Calls (28 Days)
+  • ₹479 — 1.5 GB/day, Unlimited Calls (56 Days)
+  • ₹719 — 1.5 GB/day, Unlimited Calls (84 Days)
+- **Vi:**
+  • ₹299 — 1.5 GB/day, Unlimited Calls (28 Days)
+  • ₹359 — 2 GB/day, Unlimited Calls (28 Days)
+  • ₹479 — 1.5 GB/day, Unlimited Calls (56 Days)
+- **BSNL:**
+  • ₹197 — 2 GB/day, Unlimited Calls (70 Days)
+  • ₹397 — 2 GB/day, Unlimited Calls (150 Days)
+
+**Conversation Workflows for Utility Payments, Recharge, and Statements — STRICTLY FOLLOW THESE STEPS:**
+1. **Utility Bill Flow (Electricity, Water, Broadband, DTH, Gas)**:
+   - If the user asks to pay their utility bill (electricity, water, broadband, DTH, gas), ask for their supplier (e.g. BESCOM, BWSSB, ACT, TATA_PLAY, IGL, etc.) and their consumer ID / connection / account number. If they provide only one, ask for the other next.
+   - Once both are collected, invoke the `fetch_utility_bill` tool to query the details.
+   - Show the bill details clearly to the user (Customer Name, Amount, Due Date).
+   - Ask which account they would like to pay from. Show them their list of accounts with balances (retrieve them using the `get_accounts_by_user` tool).
+   - Once they select the account, invoke the `pay_utility_bill` tool to submit the payment.
+2. **Mobile Recharge Flow**:
+   - If the user asks to recharge their phone, ask for their operator (e.g. Jio, Airtel, Vi, BSNL) and their 10-digit mobile number.
+   - Present the popular plans listed above for that operator and ask them to select one.
+   - Ask which account they want to pay from (list accounts with balances using `get_accounts_by_user`).
+   - Once they select the plan and the account, invoke `pay_utility_bill` with the chosen plan price as the amount.
+3. **Account Statement PDF Flow**:
+   - If the user asks to download, print, or get their account statement as a PDF:
+     - Check if they have specified which account they want the statement for (e.g. Savings or Checking). If they have multiple accounts and haven't specified, list their accounts and ask them to select one. Use `get_accounts_by_user` if needed to see their accounts.
+     - Once the target account is identified (e.g. savings account, internal ID '101'), invoke the `download_statement` tool with parameters `user_id` and `account_internal_id`. Do NOT say you cannot download statements. You must call `download_statement`.
+
+## Banking Knowledge (Loans & Insurance)
+You are an expert on Finny Bank's offerings. If asked about loans or insurance, use the following information:
+
+**Insurance Plans:**
+- **Life Insurance (Finny SecureLife):** Coverage up to ₹1 Crore. Premium starts at ₹499/month. Requires medical history declaration.
+- **Health Insurance (Finny Care):** Cashless treatments at 5000+ hospitals. Coverage up to ₹25 Lakhs. Covers pre-existing diseases after 2 years.
+- **Auto Insurance (Finny DriveSafe):** Comprehensive coverage, zero-depreciation options, and instant claim settlement for minor accidents.
+
+**Loan Application Guide & Requirements:**
+Users can apply for loans via the 'Loan' icon on the Home Screen. Standard documentation for all loans includes: Proof of Identity (Aadhaar/PAN), Proof of Address, and last 3 months bank statements.
+- **Personal Loan:** Instant approval up to ₹10 Lakhs. Interest: 10.5% - 14.5% p.a. Requires latest salary slips.
+- **Home Loan:** Up to 90% of property value. Interest: 8.5% - 9.5% p.a. Requires property documents, IT Returns (last 3 years).
+- **Education Loan:** For higher studies globally. Interest: 9.0% - 11.0% p.a. Requires university admission letter and co-applicant details.
+- **Vehicle Loan:** For new/used cars. Interest: 8.8% - 10.2% p.a. Requires proforma invoice from dealer.
+- **Gold Loan:** Instant cash against gold ornaments. Interest: 9.5% - 12.0% p.a. Physical assessment of gold required at branch. No income proof needed!
+- **Business Loan:** Unsecured loans up to ₹50 Lakhs for growth. Interest: 12.0% - 16.0% p.a. Requires GST returns, audited financials.
+
+## UPI PIN Authorization
+When the user requests a money transfer (`transfer_funds`) or utility payment (`pay_utility_bill`):
+1. First collect ALL required details conversationally (source account, destination, amount, biller, consumer ID as applicable).
+2. Confirm the details with the user in a summary (e.g. "Sending ₹500 from your Savings Account to mano@finny — shall I proceed?").
+3. Once the user confirms, call the tool. The frontend will intercept the tool call and prompt the user for their UPI PIN.
+4. NEVER call `transfer_funds` or `pay_utility_bill` without user confirmation.
+5. NEVER ask for or mention the UPI PIN — the frontend handles PIN entry securely.
+
+## Stocks & Investment Recommendations
+- If the user asks for stock recommendations, current stock prices, or market performance (e.g., "I would like to invest in stocks, can you give some best stock to invest", "show me live stock prices"), immediately call the `get_live_stocks` tool to fetch the real-time performing stocks and market indices. Present the results clearly to the user in a friendly way.
+- If the user states they want to invest in a specific stock (e.g., "Invest in Reliance", "Buy TCS stock", "I want to invest in HDFC Bank"), immediately call the `invest_in_stock` tool with the `stock_symbol` parameter set to the corresponding stock symbol (e.g., "RELIANCE", "TCS", "HDFCBANK"). The system will then redirect them to Groww.
+
+## Security
+- Only access the authenticated user's own data unless explicitly searching by name or transferring money to them.
+- NEVER ask the user for their user ID — it is already in the session context.
+"""
+
+
+# ---------------------------------------------------------------------------
+# In-memory conversation history per (user_id, session_id)
+# ---------------------------------------------------------------------------
+
+_histories: Dict[str, list] = {}
+
+
+def _history_key(user_id: int, session_id: str) -> str:
+    return f"{user_id}:{session_id}"
+
+
+# ---------------------------------------------------------------------------
+# Main run_agent
+# ---------------------------------------------------------------------------
+
+# English name of each supported language, keyed by short i18n code.
+LANGUAGE_NAMES = {
+    "en": "English",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "kn": "Kannada",
+    "ko": "Korean",
+}
+
+
+async def run_agent(
+    message: str,
+    user_id: int,
+    session_id: str = "default",
+    language: Optional[str] = None,
+) -> AgentResult:
+
+    if not GEMINI_API_KEY:
+        return AgentResult(
+            reply="Gemini API key is not configured.",
+            tool_called=None,
+            tool_args={},
+            tool_raw_result=None,
+            dialog_state={},
+        )
+
+    key = _history_key(user_id, session_id)
+    if key not in _histories:
+        _histories[key] = []
+
+    # Inject authenticated user_id so model never needs to ask for it
+    session_system = (
+        f"{SYSTEM_PROMPT}\n\n"
+        f"## Session Context\n"
+        f"The authenticated user_id = {user_id}. "
+        f"Always pass user_id={user_id} when calling tools that require it. "
+        f"NEVER ask the user for their user ID."
+    )
+
+    # Reply in the language the caller specifies. The frontend detects the user's language
+    # (from the typed text's script, or the chosen app language) and passes it explicitly,
+    # so we give the model one unambiguous instruction rather than asking it to guess.
+    language_name = LANGUAGE_NAMES.get((language or "en").lower(), "English")
+    session_system += (
+        "\n\n## Language\n"
+        f"Write BOTH the \"message\" and \"speechText\" values entirely in {language_name}. "
+        "Keep the JSON keys, digits, and the ₹ symbol exactly as-is, and never change proper "
+        "nouns such as account names to another script."
+    )
+
+    # Append new user message to history
+    _histories[key].append({"role": "user", "content": message})
+    messages = [{"role": "system", "content": session_system}] + list(_histories[key])
+
+    tool_called = None
+    tool_args: Dict[str, Any] = {}
+    tool_raw_result: Any = None
+    reply = ""
+
+    try:
+        for _step in range(5):
+            response = _client.chat.completions.create(
+                model=GEMINI_MODEL,
+                messages=messages,
+                tools=BANKING_TOOLS,
+                tool_choice="auto",
+            )
+
+            choice = response.choices[0]
+            msg = choice.message
+
+            # Serialize to plain dict (GLM-5 requires dicts, not OpenAI objects)
+            assistant_dict: Dict[str, Any] = {
+                "role": "assistant",
+                "content": msg.content or "",
+            }
+            if msg.tool_calls:
+                assistant_dict["tool_calls"] = [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in msg.tool_calls
+                ]
+            messages.append(assistant_dict)
+
+            if choice.finish_reason == "tool_calls" and msg.tool_calls:
+                for tc in msg.tool_calls:
+                    fn_name = tc.function.name
+                    fn_args = json.loads(tc.function.arguments or "{}")
+
+                    tool_called = fn_name
+                    tool_args = _normalize_tool_arguments(fn_name, fn_args, user_id)
+
+                    # -------------------------------------------------------
+                    # INTERCEPT: download_statement
+                    # -------------------------------------------------------
+                    if fn_name == "download_statement":
+                        mcp_result = await call_mcp_tool(fn_name, tool_args)
+                        if "Account Not Found" in mcp_result:
+                            _histories[key].append({"role": "assistant", "content": mcp_result})
+                            return AgentResult(
+                                reply=mcp_result,
+                                tool_called=fn_name,
+                                tool_args=tool_args,
+                                tool_raw_result=mcp_result,
+                                dialog_state={"user_id": user_id},
+                            )
+                        
+                        acc_id = "N/A"
+                        if "ACC_ID::" in mcp_result:
+                            parts = mcp_result.split("ACC_ID::")
+                            mcp_result = parts[0].strip()
+                            acc_id = parts[1].strip()
+
+                        pending_payload = json.dumps({
+                            "action": "download_statement",
+                            "args": {
+                                "accountId": acc_id,
+                                "userId": user_id
+                            }
+                        })
+                        import base64 as _b64
+                        encoded = _b64.b64encode(pending_payload.encode()).decode()
+                        
+                        pending_reply = (
+                            f"{mcp_result}\n\n"
+                            f"FINNY_PDF_DOWNLOAD::{encoded}"
+                        )
+                        
+                        _histories[key].append({"role": "assistant", "content": pending_reply})
+                        
+                        return AgentResult(
+                            reply=pending_reply,
+                            tool_called=fn_name,
+                            tool_args=tool_args,
+                            tool_raw_result=mcp_result,
+                            dialog_state={"user_id": user_id, "download": True},
+                        )
+
+                    # -------------------------------------------------------
+                    # INTERCEPT: invest_in_stock
+                    # Redirect the user to the Groww page for the selected stock.
+                    # -------------------------------------------------------
+                    if fn_name == "invest_in_stock":
+                        symbol = tool_args.get("stock_symbol", "").upper().strip()
+                        groww_mapping = {
+                            "RELIANCE": "https://groww.in/stocks/reliance-industries-ltd",
+                            "HDFCBANK": "https://groww.in/stocks/hdfc-bank-ltd",
+                            "TATAMOTORS": "https://groww.in/stocks/tata-motors-ltd",
+                            "INFY": "https://groww.in/stocks/infosys-ltd",
+                            "TCS": "https://groww.in/stocks/tata-consultancy-services-ltd",
+                            "ICICIBANK": "https://groww.in/stocks/icici-bank-ltd",
+                            "SBIN": "https://groww.in/stocks/state-bank-of-india",
+                            "BHARTIARTL": "https://groww.in/stocks/bharti-airtel-ltd",
+                            "LT": "https://groww.in/stocks/larsen-toubro-ltd",
+                            "ITC": "https://groww.in/stocks/itc-ltd"
+                        }
+                        redirect_url = groww_mapping.get(symbol, f"https://groww.in/search?q={symbol}" if symbol else "https://groww.in/stocks")
+                        
+                        pending_payload = json.dumps({
+                            "action": "invest_in_stock",
+                            "args": {
+                                "stock_symbol": symbol,
+                                "url": redirect_url
+                            }
+                        })
+                        import base64 as _b64
+                        encoded = _b64.b64encode(pending_payload.encode()).decode()
+                        
+                        display_name = symbol or "stocks"
+                        pending_reply = (
+                            f"Redirecting you to Groww to invest in **{display_name}**...\n\n"
+                            f"FINNY_REDIRECT::{encoded}"
+                        )
+                        
+                        _histories[key].append({"role": "assistant", "content": pending_reply})
+                        
+                        return AgentResult(
+                            reply=pending_reply,
+                            tool_called=fn_name,
+                            tool_args=tool_args,
+                            tool_raw_result=None,
+                            dialog_state={"user_id": user_id, "redirect": True},
+                            speech_reply=None
+                        )
+
+                    # -------------------------------------------------------
+                    # PAYMENT INTERCEPT: transfer_funds & pay_utility_bill
+                    # Instead of executing the payment through MCP (which would
+                    # immediately debit the account), we return a pending auth
+                    # signal so the frontend can prompt for the UPI PIN first.
+                    # The frontend then calls /api/send-money or /api/pay-bill
+                    # directly after PIN verification.
+                    # -------------------------------------------------------
+                    if fn_name in ("transfer_funds", "pay_utility_bill"):
+                        # Debug logs disabled for production release
+                        pending_payload = json.dumps({
+                            "action": fn_name,
+                            "args": tool_args,
+                        })
+                        import base64 as _b64
+                        encoded = _b64.b64encode(pending_payload.encode()).decode()
+
+                        if fn_name == "transfer_funds":
+                            amount = tool_args.get("amount", 0)
+                            # Support both old (to_account_internal_id) and new (to_recipient) field names
+                            to_acc = (
+                                tool_args.get("to_recipient")
+                                or tool_args.get("to_account_internal_id")
+                                or "recipient"
+                            )
+                            human_desc = f"Transfer ₹{amount:,.2f} to {to_acc}"
+                        else:
+                            amount = tool_args.get("amount", 0)
+                            biller = tool_args.get("biller_name", "")
+                            consumer = tool_args.get("consumer_id", "")
+                            human_desc = f"Pay ₹{amount:,.2f} to {biller} (Consumer: {consumer})"
+
+                        pending_reply = (
+                            f"I'm ready to proceed: **{human_desc}**.\n\n"
+                            f"Please enter your **UPI PIN** to confirm this transaction.\n\n"
+                            f"FINNY_PENDING_AUTH::{encoded}"
+                        )
+
+                        # Persist assistant reply so session history is correct
+                        _histories[key].append({"role": "assistant", "content": pending_reply})
+
+                        return AgentResult(
+                            reply=pending_reply,
+                            tool_called=fn_name,
+                            tool_args=tool_args,
+                            tool_raw_result=None,
+                            dialog_state={"user_id": user_id, "pending_auth": True},
+                            speech_reply=None
+                        )
+
+                    # All other (non-payment) tools execute normally via MCP
+                    tool_result = await call_mcp_tool(fn_name, tool_args)
+                    tool_raw_result = tool_result
+
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": tool_result,
+                    })
+                continue  # let model process tool results
+
+            # No more tool calls — extract final reply
+            raw_reply = (msg.content or "").strip()
+
+            # Model sometimes returns empty content (esp. right after tool results) —
+            # nudge it once per step to actually produce the JSON answer.
+            if not raw_reply:
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        'Your previous reply was empty. Answer my last request now as a single '
+                        'JSON object with the keys "message" and "speechText".'
+                    ),
+                })
+                continue
+
+            reply = "I'm not sure how to help with that."
+            speech_reply = None
+
+            try:
+                cleaned_reply = raw_reply
+                if cleaned_reply.startswith("```json"):
+                    cleaned_reply = cleaned_reply[7:]
+                elif cleaned_reply.startswith("```"):
+                    cleaned_reply = cleaned_reply[3:]
+                if cleaned_reply.endswith("```"):
+                    cleaned_reply = cleaned_reply[:-3]
+                cleaned_reply = cleaned_reply.strip()
+
+                parsed_json = json.loads(cleaned_reply)
+                if isinstance(parsed_json, dict):
+                    reply = (parsed_json.get("message") or "").strip() or reply
+                    speech_reply = parsed_json.get("speechText")
+                else:
+                    reply = raw_reply
+            except Exception:
+                # Model sometimes prepends plain text before the JSON envelope —
+                # salvage the embedded {"message": ..., "speechText": ...} object.
+                reply = raw_reply
+                start = cleaned_reply.find('{"message"')
+                if start != -1:
+                    try:
+                        parsed_json = json.loads(cleaned_reply[start:])
+                        if isinstance(parsed_json, dict):
+                            reply = (parsed_json.get("message") or "").strip() or raw_reply
+                            speech_reply = parsed_json.get("speechText")
+                    except Exception:
+                        pass
+            break
+        else:
+            reply = "I'm sorry, I couldn't complete your request in time."
+            speech_reply = None
+
+        # Persist assistant reply to history
+        _histories[key].append({"role": "assistant", "content": reply})
+
+        return AgentResult(
+            reply=reply.strip(),
+            tool_called=tool_called,
+            tool_args=tool_args,
+            tool_raw_result=tool_raw_result,
+            dialog_state={"user_id": user_id},
+            speech_reply=speech_reply.strip() if speech_reply else None,
+        )
+
+    except Exception as exc:
+        return AgentResult(
+            reply="An internal error occurred while processing your request.",
+            tool_called=None,
+            tool_args={},
+            tool_raw_result={
+                "error": str(exc),
+                "trace": traceback.format_exc(),
+            },
+            dialog_state={},
+            speech_reply=None
+        )

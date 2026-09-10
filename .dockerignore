@@ -1,0 +1,32 @@
+# Podman/Docker reads this file at the build-context root (repo root).
+# adk/.dockerignore is NOT read when building with `-f adk/Dockerfile .`
+
+# Python
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+
+# Local virtual environments (do not bake into image)
+**/venv/
+**/.venv/
+**/env/
+**/.env
+**/.env.*
+
+# Node
+**/node_modules/
+
+# Git
+.git/
+**/.gitignore
+
+# OS / editor junk
+**/.DS_Store
+**/Thumbs.db
+**/.vscode/
+**/.idea/
+
+# Logs
+**/*.log
+adk/adk_logs.txt

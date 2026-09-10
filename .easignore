@@ -1,0 +1,32 @@
+# EAS Build Archive Ignore File
+# Exclude entire backend/ADK directories to avoid permission errors
+adk/
+Custom-adk/
+backend/
+docs/
+
+# Exclude virtual environments in any subdirectory
+**/.venv/
+**/node_modules/
+**/.expo/
+
+# Exclude large/sensitive files
+*.log
+debug.log
+.env
+frontend/.env
+backend/.env
+
+# Exclude git internals
+.git/
+.gitignore
+
+# Exclude docker and metadata (from any directory)
+**/Dockerfile*
+**/docker-compose*
+**/.dockerignore
+frontend/nginx/
+frontend/docker-entrypoint.sh
+frontend/Dockerfile
+PLAY_STORE_GUIDE.md
+PRIVACY_POLICY.md

@@ -1,0 +1,876 @@
+Finny Voice Banking System — System Design
+Page 1
+ FINNY
+ Voice-First Banking System
+ System Design & Deployment Documentation
+ A secure, multilingual voice agent architecture for banking operations,
+combining React Native + Expo, FastAPI, Qwen3-ASR, Gemini, deterministic
+Node.js policy enforcement, Azure Cosmos DB, Azure Blob Storage, and Azure
+ Speech.
+ Version 1.0 | August 2026
+
+Finny Voice Banking System — System Design
+Page 2
+1. Executive Summary
+Finny is a voice-first banking application designed to let authenticated users interact with banking
+services through natural speech. The system supports multilingual speech recognition and replies in the
+user’s speaking language. AI is responsible for understanding intent and producing structured tool
+requests; deterministic backend controls remain responsible for policy, authentication, authorization,
+risk assessment, transaction signing, execution, and audit.
+The architecture intentionally separates the AI/voice plane from the banking control plane. A
+compromised or manipulated AI response must not be sufficient to execute a financial
+transaction.
+2. Design Goals
+• Natural, real-time voice interaction using a wake word, VAD, streaming audio, ASR, and TTS.
+• Multilingual speech recognition and response generation, including code-switching where practical.
+• Strict banking-only scope with controlled tool/function calling.
+• Defense-in-depth across eight security gates.
+• Deterministic policy enforcement outside the LLM.
+• Strong authentication and step-up authentication for sensitive operations.
+• Server-side authorization and resource ownership validation to prevent IDOR/BOLA.
+• Transaction signing tied to the exact approved transaction details.
+• Comprehensive audit logging for security, compliance, and investigation.
+• Scalable deployment using containerized backend services and managed Azure services.
+3. Technology Stack
+Layer
+Technology
+Purpose
+Mobile
+React Native + Expo
+Banking UI, microphone, voice UX, authentication UI
+Audio
+Expo + native audio modules
+Capture and stream microphone audio
+Wake word
+Hey Finny
+Activates the voice session
+VAD
+Silero VAD
+Detects speech boundaries
+Audio processing
+WebRTC audio processing
+Noise reduction and echo cancellation
+Transport
+WebSocket over WSS
+Real-time bidirectional voice communication
+Voice service
+FastAPI
+Voice orchestration and AI service
+Primary ASR
+Qwen3-ASR 0.6B
+Speech-to-text
+ASR fallback
+Whisper Large V3 Turbo
+Fallback transcription when primary ASR is unavailable or low-confidence
+AI
+Gemini
+NLU, reasoning, response generation, tool calling
+Policy
+Node.js deterministic policy engine
+Business rules and security decisions
+Banking backend
+Node.js + Express
+Banking APIs and execution
+Database
+Azure Cosmos DB
+Banking and audit data
+Documents
+Azure Blob Storage
+KYC, loan and document storage
+
+Finny Voice Banking System — System Design
+Page 3
+Layer
+Technology
+Purpose
+TTS
+Azure Speech
+Text-to-speech response
+
+Finny Voice Banking System — System Design
+Page 4
+4. High-Level System Architecture
+USER
+  |
+  v
+React Native + Expo
+  |
+  +--> Wake Word: "Hey Finny"
+  |
+  +--> VAD + WebRTC Audio Processing
+  |
+  +--> WSS / TLS 1.3
+          |
+          v
+      FastAPI Voice Service
+          |
+          +--> Qwen3-ASR 0.6B
+          |      |
+          |      +--> low confidence --> Whisper Large V3 Turbo
+          |
+          +--> Language Detection
+          |
+          +--> Input Security
+          |
+          +--> Gemini NLU / Reasoning / Tool Calling
+                     |
+                     v
+                Structured Intent
+                     |
+                     v
+             Node.js Policy Engine
+                     |
+             +-------+-------+
+             |               |
+        Information      Transaction
+             |               |
+        Auth check       Policy / Risk
+                             |
+                       Step-up Auth
+                             |
+                       Transaction Signing
+                             |
+                       Server Authorization
+                             |
+                       Tool Router
+                             |
+                       Node.js Banking API
+                             |
+                  +----------+----------+
+                  |                     |
+            Azure Cosmos DB       Azure Blob Storage
+                  |
+              Audit Logs
+Response:
+Banking Result -> Gemini Response Engine -> Azure Speech -> WSS -> Mobile
+5. End-to-End Voice Flow
+The user speaks naturally after activating Finny. The mobile client performs local wake-word and audio
+processing, then establishes a secure WebSocket connection to the voice service. The voice service
+transcribes the speech, detects language, validates input, and sends the request to Gemini for intent
+understanding. If the request is transactional, the resulting tool request is passed into the deterministic
+banking security flow.
+1. User speaks
+2. React Native + Expo captures audio
+3. Wake-word gate checks "Hey Finny"
+
+4. Silero VAD detects speech
+5. WebRTC performs noise/echo processing
+6. Audio is sent through WSS/TLS 1.3
+7. Qwen3-ASR transcribes speech
+8. Whisper fallback is used when required
+9. Language is detected
+10. Input security validates the transcript
+11. Gemini determines intent and required data
+12. Output/tool schema is validated
+13. Policy engine decides whether the operation is permitted
+14. Authentication verifies the user
+15. Authorization verifies resource and operation permissions
+16. Risk engine assesses transaction risk
+17. Step-up authentication is performed when required
+18. Exact transaction is signed/approved
+19. Server-side authorization is performed again
+20. Banking API executes the operation
+21. Cosmos DB and external banking systems are updated
+22. Audit event is recorded
+23. Gemini generates the user-facing response
+24. Azure Speech synthesizes the response
+25. Audio is streamed back to the mobile app
+6. Eight Security Gates
+Gate
+Purpose
+Primary Controls
+1. Wake-Word Gate
+Prevent unintended activation
+Hey Finny detection, activation state
+2. Audio / Input Gate
+Control hostile or excessive input
+VAD, noise/echo processing, size and time limits, input validation
+3. AI / Prompt-Injection Gate
+Prevent AI manipulation
+Prompt-injection checks, scope controls, length limits, sensitive-data
+filtering
+4. Policy Gate
+Enforce banking rules
+Deterministic allow/deny policies, transaction limits, operation
+restrictions
+5. Authentication Gate
+Verify identity
+Session, PIN, biometric, OTP, step-up authentication
+6. Authorization Gate
+Verify permissions
+RBAC/ABAC, ownership checks, beneficiary validation, IDOR/BOLA
+protection
+7. Risk + Signing Gate
+Protect financial transactions
+Risk scoring, velocity checks, fraud checks, explicit confirmation,
+transaction signing
+8. API + Database Gate
+Protect execution and data
+Server-side validation, API authorization, Cosmos access controls, audit
+logging
+Core security principle
+AI
+-> UNDERSTANDS
+Intent
+-> IDENTIFIES
+Policy Engine
+-> DECIDES
+Authentication
+-> VERIFIES
+Authorization
+-> ALLOWS
+Risk Check
+-> ASSESSES
+Signing
+-> PROTECTS
+Banking API
+-> EXECUTES
+Audit
+-> RECORDS
+Critical rule: Gemini may understand a request and produce a tool call, but it must never directly
+authorize or execute a financial transaction. The Node.js control plane remains the final authority.
+7. Example — ₹10,000 Transfer
+User:
+"Hey Finny, send ₹10,000 to Rahul"
+Wake-word Gate       -> PASS
+Audio / VAD Gate      -> PASS
+WSS / TLS             -> PASS
+Qwen3-ASR             -> "Send ₹10,000 to Rahul"
+Finny Voice Banking System — System Design
+Page 5
+
+AI Security Gate -> PASS
+Gemini -> TRANSFER_MONEY
+  amount = 10000
+  recipient = Rahul
+Output validation -> PASS
+Policy Engine -> Transfer permitted
+Beneficiary validation -> PASS
+Balance check -> PASS
+Limit check -> PASS
+Risk analysis -> LOW / ACCEPTABLE
+Step-up authentication -> Face / PIN / OTP
+Explicit confirmation -> "Confirm"
+Transaction signing -> PASS
+Server authorization -> PASS
+Node.js Transfer API -> EXECUTE
+Cosmos DB / Bank -> SUCCESS
+Audit -> TRANSACTION RECORDED
+Gemini Response -> "₹10,000 has been sent to Rahul."
+Azure Speech -> Audio response
+Finny -> SPEAKS
+For sensitive transfers, explicit confirmation should be treated separately from conversational intent. A user saying “send ₹10,000”
+expresses intent; the confirmation and transaction-signing stages provide a stronger proof of approval for the exact transaction.
+8. Repository / File Structure
+finny/
+│
+├── apps/
+│   │
+│   ├── mobile/                              # React Native + Expo
+│   │   ├── app/
+│   │   │   ├── (auth)/
+│   │   │   │   ├── login.jsx
+│   │   │   │   ├── otp.jsx
+│   │   │   │   ├── biometric.jsx
+│   │   │   │   └── _layout.jsx
+│   │   │   │
+│   │   │   ├── (main)/
+│   │   │   │   ├── dashboard.jsx
+│   │   │   │   ├── accounts.jsx
+│   │   │   │   ├── transactions.jsx
+│   │   │   │   ├── cards.jsx
+│   │   │   │   ├── payments.jsx
+│   │   │   │   ├── loans.jsx
+│   │   │   │   ├── investments.jsx
+│   │   │   │   ├── profile.jsx
+│   │   │   │   └── _layout.jsx
+│   │   │
+│   │   └── _layout.jsx
+│   │
+│   │   ├── components/
+│   │   │   ├── voice/
+│   │   │   │   ├── VoiceBar.jsx
+│   │   │   │   ├── VoiceOrb.jsx
+│   │   │   │   ├── ListeningIndicator.jsx
+│   │   │   │   ├── ProcessingIndicator.jsx
+│   │   │   │   ├── SpeakingIndicator.jsx
+│   │   │   │   └── VoiceTranscript.jsx
+│   │   │   ├── banking/
+│   │   │   └── common/
+│   │   │
+│   │   ├── voice/
+│   │   │   ├── wakeword/
+│   │   │   │   ├── wakeWordDetector.ts
+│   │   │   │   └── wakeWordConfig.ts
+│   │   │   ├── audio/
+│   │   │   │   ├── recorder.ts
+│   │   │   │   ├── audioStream.ts
+│   │   │   │   ├── vad.ts
+│   │   │   │   ├── noiseSuppression.ts
+│   │   │   │   └── echoCancellation.ts
+│   │   │   ├── websocket/
+│   │   │   │   ├── voiceSocket.ts
+│   │   │   │   ├── socketEvents.ts
+│   │   │   │   └── reconnect.ts
+│   │   │   └── security/
+│   │   │       ├── audioLimits.ts
+│   │   │       ├── sessionSecurity.ts
+│   │   │       └── certificateConfig.ts
+│   │   │
+│   │   ├── services/
+│   │   │   ├── authService.ts
+│   │   │   ├── accountService.ts
+│   │   │   ├── paymentService.ts
+│   │   │   └── biometricService.ts
+│   │   │
+│   │   ├── store/
+│   │   │   ├── authStore.ts
+│   │   │   ├── voiceStore.ts
+│   │   │   └── userStore.ts
+│   │   │
+│   │   ├── hooks/
+│   │   │   ├── useVoiceAgent.ts
+│   │   │   ├── useAudio.ts
+│   │   │   └── useAuthentication.ts
+│   │   │
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   ├── assets/
+│   │   ├── app.json
+│   │   ├── eas.json
+│   │   └── package.json
+│   │
+│   │
+│   ├── voice-service/                       # FastAPI
+│   │   │
+│   │   ├── app/
+│   │   │   ├── main.py
+│   │   │   │
+│   │   │   ├── websocket/
+│   │   │   │   ├── voice_ws.py
+│   │   │   │   ├── connection.py
+│   │   │   │   └── events.py
+│   │   │   │
+│   │   │   ├── audio/
+│   │   │   │   ├── processor.py
+│   │   │   │   ├── validator.py
+│   │   │   │   └── limits.py
+│   │   │   │
+│   │   │   ├── asr/
+│   │   │   │   ├── qwen_asr.py
+│   │   │   │   ├── whisper_fallback.py
+│   │   │   │   ├── confidence.py
+│   │   │   │   └── language_detector.py
+│   │   │   │
+│   │   │   ├── ai/
+│   │   │   │   ├── gemini_client.py
+│   │   │   │   ├── nlu.py
+│   │   │   │   ├── reasoning.py
+│   │   │   │   ├── tool_calling.py
+│   │   │   │   └── prompts/
+│   │   │   │       ├── system_prompt.py
+│   │   │   │       ├── banking_prompt.py
+│   │   │   │       └── security_prompt.py
+│   │   │   │
+│   │   │   ├── security/
+│   │   │   │   ├── input_validation.py
+│   │   │   │   ├── prompt_injection.py
+│   │   │   │   ├── sensitive_data.py
+│   │   │   │   ├── output_validation.py
+│   │   │   │   └── rate_limit.py
+│   │   │   │
+│   │   │   ├── intent/
+│   │   │   │   ├── classifier.py
+│   │   │   │   ├── intents.py
+│   │   │   │   └── schemas.py
+│   │   │   │
+│   │   │   ├── tools/
+│   │   │   │   ├── account_tools.py
+│   │   │   │   ├── payment_tools.py
+│   │   │   │   ├── card_tools.py
+│   │   │   │   ├── loan_tools.py
+│   │   │   │   ├── investment_tools.py
+│   │   │   │   └── support_tools.py
+│   │   │   │
+│   │   │   ├── response/
+│   │   │   │   ├── response_engine.py
+│   │   │   │   ├── multilingual.py
+│   │   │   │   └── response_schema.py
+│   │   │   │
+│   │   │   └── config/
+│   │   │       ├── settings.py
+│   │   │       └── languages.py
+│   │   │
+│   │   ├── models/
+│   │   ├── tests/
+│   │   ├── requirements.txt
+│   │   └── Dockerfile
+│   │
+│   │
+│   └── banking-api/                         # Node.js + Express
+│       │
+│       ├── src/
+│       │   ├── server.ts
+│       │   ├── app.ts
+│       │   │
+│       │   ├── routes/
+│       │   │   ├── auth.routes.ts
+│       │   │   ├── account.routes.ts
+│       │   │   ├── transaction.routes.ts
+│       │   │   ├── payment.routes.ts
+│       │   │   ├── card.routes.ts
+│       │   │   ├── loan.routes.ts
+│       │   │   ├── investment.routes.ts
+│       │   │   └── support.routes.ts
+│       │   │
+│       │   ├── controllers/
+│       │   ├── services/
+│       │   │   ├── account.service.ts
+│       │   │   ├── transaction.service.ts
+│       │   │   ├── payment.service.ts
+│       │   │   ├── card.service.ts
+│       │   │   ├── loan.service.ts
+│       │   │   └── investment.service.ts
+│       │   │
+│       │   ├── middleware/
+│       │   │   ├── auth.middleware.ts
+│       │   │   ├── authorization.middleware.ts
+│       │   │   ├── validation.middleware.ts
+│       │   │   ├── rateLimit.middleware.ts
+│       │   │   └── security.middleware.ts
+│       │   │
+│       │   ├── security/
+│       │   │   ├── authentication/
+│       │   │   ├── authorization/
+│       │   │   ├── transaction-signing/
+│       │   │   ├── risk/
+│       │   │   ├── idor-protection/
+│       │   │   └── session/
+│       │   │
+│       │   ├── policy/
+│       │   │   ├── policy.engine.ts
+│       │   │   ├── transaction.policy.ts
+│       │   │   ├── account.policy.ts
+│       │   │   ├── card.policy.ts
+│       │   │   └── loan.policy.ts
+│       │   │
+│       │   ├── tools/
+│       │   │   ├── tool.router.ts
+│       │   │   ├── tool.registry.ts
+│       │   │   └── tool.validator.ts
+│       │   │
+│       │   ├── risk/
+│       │   │   ├── risk.engine.ts
+│       │   │   ├── velocity.check.ts
+│       │   │   ├── transaction.risk.ts
+│       │   │   └── fraud.check.ts
+│       │   │
+│       │   ├── signing/
+│       │   │   ├── transaction.signer.ts
+│       │   │   ├── confirmation.ts
+│       │   │   └── signature.validator.ts
+│       │   │
+│       │   ├── database/
+│       │   │   ├── cosmos.client.ts
+│       │   │   ├── containers/
+│       │   │   └── repositories/
+│       │   │
+│       │   ├── audit/
+│       │   │   ├── audit.service.ts
+│       │   │   ├── audit.schema.ts
+│       │   │   └── audit.events.ts
+│       │   │
+│       │   └── config/
+│       │       ├── env.ts
+│       │       └── constants.ts
+│       │
+│       ├── tests/
+│       ├── package.json
+│       └── Dockerfile
+│
+│
+├── packages/
+│   │
+│   ├── shared-types/
+│   │   ├── intents.ts
+│   │   ├── tools.ts
+│   │   ├── transactions.ts
+│   │   └── users.ts
+│   │
+│   ├── security-contracts/
+│   │   ├── auth.schema.ts
+│   │   ├── transaction.schema.ts
+│   │   ├── tool.schema.ts
+│   │   └── audit.schema.ts
+│   │
+│   └── api-client/
+│       ├── bankingClient.ts
+│       └── voiceClient.ts
+│
+│
+├── infrastructure/
+│   ├── docker/
+│   │   ├── voice-service.Dockerfile
+│   │   └── banking-api.Dockerfile
+│   │
+│   ├── azure/
+│   │   ├── cosmos/
+│   │   ├── blob/
+│   │   └── networking/
+│   │
+│   └── nginx/
+│       └── nginx.conf
+│
+│
+├── security/
+│   ├── threat-model/
+│   │   ├── STRIDE.md
+│   │   └── data-flow.md
+│   │
+│   ├── policies/
+│   │   ├── authentication.md
+│   │   ├── authorization.md
+│   │   ├── transaction-policy.md
+│   │   └── AI-security.md
+│   │
+│   └── security-tests/
+│       ├── prompt-injection/
+│       ├── idor-bola/
+│       ├── authentication/
+│       ├── authorization/
+│       ├── transaction/
+│       └── api-security/
+│
+│
+├── docs/
+│   ├── architecture/
+│   │   ├── system-architecture.md
+│   │   ├── voice-flow.md
+│   │   └── security-flow.md
+│   │
+│   ├── api/
+│   ├── database/
+│   └── deployment/
+│
+├── .env.example
+├── docker-compose.yml
+├── package.json
+├── README.md
+└── .gitignore
+Finny Voice Banking System — System Design
+Page 6
+
+9. Component Responsibilities
+Component
+Responsibilities
+Must Not Do
+Mobile
+Voice UX, wake word, audio capture, local audio processing,
+authentication UI
+Store server secrets or directly access
+Cosmos DB
+FastAPI Voice Service
+WebSocket voice sessions, ASR, language detection, Gemini
+orchestration, tool request generation
+Directly execute financial transactions
+Gemini
+Understand language, classify intent, reason over permitted
+context, request approved tools, generate responses
+Authorize users, decide security policy,
+directly move money
+Policy Engine
+Deterministic banking rules, limits and operation eligibility
+Rely on LLM output as final authorization
+Node.js Banking API
+Authentication, authorization, risk, signing, banking operations,
+database access
+Trust client-provided ownership or
+authorization claims
+Cosmos DB
+Persist banking data, transactions, user/security data and audit
+events
+Be exposed directly to mobile clients
+Azure Blob
+Store documents and files
+Expose storage keys to clients
+Azure Speech
+Generate speech from approved response text
+Be called from the mobile app using secret
+API keys
+Finny Voice Banking System — System Design
+Page 7
+
+Finny Voice Banking System — System Design
+Page 8
+10. Data Architecture
+Azure Cosmos DB is the primary operational data store. Container design should separate high-value
+domains and support tenant/user partitioning, transaction lookup, auditability, and least-privilege
+access.
+Container
+Example Purpose
+users
+Identity and profile metadata
+accounts
+Account information and balances
+transactions
+Financial transaction records
+beneficiaries
+Approved beneficiaries and validation data
+cards
+Card status and controls
+payments
+Bill/recharge payment records
+loans
+Loan records and status
+investments
+Investment positions and records
+user_security
+Security preferences and authentication metadata
+login_history
+Authentication events
+activity_logs
+General application activity
+audit_logs
+Security and financial audit events
+Documents such as KYC and loan files should be stored in Azure Blob Storage. The database should
+store metadata and references rather than unnecessarily storing large binary documents.
+11. Deployment Architecture
+                         Internet
+                            |
+                       HTTPS / WSS
+                            |
+                     WAF / API Gateway
+                       /                                /                         voice.finny.com     api.finny.com
+                    |                  |
+                    v                  v
+             FastAPI Voice        Node.js Banking
+                    |                  |
+              +-----+------+     +-----+------+
+              |            |     |            |
+          Qwen /       Gemini  Policy/Risk   Auth
+          Whisper                     |
+                                      v
+                               Banking Services
+                                      |
+                           +----------+----------+
+                           |                     |
+                     Azure Cosmos DB       Azure Blob
+Azure Speech is accessed server-side by the voice service.
+Secrets are held in a managed secret store such as Azure Key Vault.
+12. Deployment Components
+Component
+Recommended Deployment
+Mobile
+Expo EAS Build for Android/iOS
+
+Finny Voice Banking System — System Design
+Page 9
+Component
+Recommended Deployment
+FastAPI Voice Service
+GPU-capable Azure compute/container environment for Qwen/Whisper inference
+Node.js Banking API
+Azure Container Apps or Azure App Service
+Container Registry
+Azure Container Registry
+Database
+Managed Azure Cosmos DB
+Documents
+Azure Blob Storage
+Secrets
+Azure Key Vault
+Edge protection
+WAF / API gateway such as Azure Front Door or equivalent
+CI/CD
+GitHub Actions
+Monitoring
+Centralized application, security and audit monitoring
+13. CI/CD Flow
+Developer
+   |
+   v
+Git Push
+   |
+   v
+GitHub Actions
+   |
+   +--> Unit Tests
+   +--> Integration Tests
+   +--> Security Tests
+   +--> Dependency / Container Scanning
+   |
+   v
+Build Docker Images
+   |
+   v
+Azure Container Registry
+   |
+   +--> Deploy FastAPI
+   +--> Deploy Node.js API
+   |
+   v
+Production Environment
+Mobile:
+GitHub -> EAS Build -> Android/iOS release
+14. Environment and Secret Management
+GEMINI_API_KEY=
+AZURE_COSMOS_ENDPOINT=
+AZURE_COSMOS_KEY=
+AZURE_SPEECH_KEY=
+AZURE_SPEECH_REGION=
+AZURE_STORAGE_CONNECTION_STRING=
+JWT_SECRET=
+VOICE_SERVICE_URL=
+BANKING_API_URL=
+These values are placeholders only. Production secrets must be stored in a managed secret
+store such as Azure Key Vault and injected into services at runtime. Secrets must not be
+committed to Git, embedded in the mobile bundle, or logged.
+15. Non-Functional Requirements
+
+Finny Voice Banking System — System Design
+Page 10
+Area
+Requirement
+Security
+Defense-in-depth; no direct AI-to-database or AI-to-money execution path
+Availability
+Voice service and banking API should support redundancy and health checks
+Performance
+Streaming audio and incremental processing should minimize perceived latency
+Scalability
+Voice inference and banking APIs should scale independently
+Observability
+Centralized logs, metrics, traces, security events and transaction audits
+Privacy
+Minimize retention of raw voice/audio and sensitive transcripts; encrypt data in transit and at rest
+Reliability
+Idempotency for transaction operations and safe retry handling
+Security testing
+Prompt injection, API authorization, IDOR/BOLA, authentication, transaction manipulation and abuse testing
+Recovery
+Backups, recovery procedures, incident response and tested restore processes
+16. Critical Transaction Safety Controls
+• Use idempotency keys for money-moving API requests to prevent duplicate execution during retries.
+• Bind transaction approval/signing to exact transaction fields such as source account, beneficiary,
+amount, currency and transaction context.
+• Never trust beneficiary IDs, account IDs, roles or balances supplied by the client; resolve and validate
+them server-side.
+• Perform authorization on every sensitive resource access, not only during login.
+• Keep audit records tamper-resistant and include transaction and authentication references.
+• Use explicit confirmation for high-impact operations and step-up authentication according to
+risk/policy.
+• Do not allow prompt content to alter security policy or bypass backend authorization.
+17. Representative API Boundaries
+Voice WebSocket
+WSS /ws/voice/{sessionId}
+Banking REST API
+POST /api/auth/verify
+GET  /api/accounts/{accountId}/balance
+GET  /api/transactions
+POST /api/transactions/transfer
+POST /api/payments/bill
+POST /api/cards/{cardId}/freeze
+GET  /api/loans/{loanId}
+GET  /api/investments
+The exact endpoint design should be versioned and protected by authentication,
+authorization, request validation, rate limits and server-side business rules.
+18. Failure Handling
+Failure
+Expected Behavior
+Wake word not detected
+Do not start voice transaction session
+VAD timeout
+Close or reset the audio session safely
+
+Finny Voice Banking System — System Design
+Page 11
+Failure
+Expected Behavior
+ASR low confidence
+Use Whisper fallback or ask the user to repeat
+Prompt injection detected
+Reject/neutralize unsafe instruction and remain within banking scope
+Invalid tool call
+Do not execute; return a safe clarification/error
+Policy denied
+Do not call the banking operation; explain that the operation cannot be completed
+Authentication failed
+Stop sensitive operation and require re-authentication
+Risk rejected
+Do not execute; require configured review/verification path
+Transaction timeout
+Use idempotency and reconciliation rather than blindly retrying
+TTS failure
+Return text response through the mobile UI and log the service failure
+19. Security Testing Plan
+Test Area
+Examples
+Wake word / audio
+False activation, replay, oversized audio, malformed streams
+Prompt injection
+Instruction override, tool manipulation, scope bypass, malicious banking context
+Tool calling
+Unknown tool, invalid parameters, amount manipulation, schema bypass
+Authentication
+Session theft, OTP abuse, biometric fallback abuse, token replay
+Authorization
+IDOR/BOLA, privilege escalation, cross-user access
+Transactions
+Price/amount tampering, duplicate requests, replay, beneficiary substitution
+API
+Rate limiting, input validation, broken access control, injection attacks
+Database
+Unauthorized reads/writes, partition abuse, secret exposure
+Audit
+Missing events, forged identifiers, incomplete transaction linkage
+20. Final Architecture Principle
+AI
+  UNDERSTANDS
+       |
+       v
+INTENT
+  IDENTIFIES
+       |
+       v
+POLICY ENGINE
+   DECIDES
+       |
+       v
+AUTHENTICATE
+   VERIFIES
+       |
+       v
+AUTHORIZE
+    ALLOWS
+       |
+       v
+RISK CHECK
+   ASSESSES
+       |
+       v
+TRANSACTION SIGNING
+     PROTECTS
+
+Finny Voice Banking System — System Design
+Page 12
+       |
+       v
+BANKING API
+    EXECUTES
+       |
+       v
+AUDIT
+   RECORDS
+Final security boundary: AI is an interpretation and orchestration component, not a financial
+authority. The deterministic Node.js security and banking control plane is the final
+enforcement layer for all sensitive operations.
+21. Conclusion
+Finny’s architecture combines a natural multilingual voice interface with a security-first banking
+execution model. The mobile application owns the user experience and audio capture; FastAPI owns
+real-time voice and AI orchestration; Node.js owns the banking security boundary and financial
+execution; Azure services provide managed persistence, document storage and speech synthesis. This
+separation allows the system to evolve its AI capabilities without giving the AI layer unrestricted
+authority over financial assets.
+Document status: Architecture baseline for implementation. Detailed API contracts, threat-model diagrams, cloud
+sizing, compliance controls and production runbooks should be maintained as separate engineering documents as the
+system progresses.

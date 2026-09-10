@@ -1,0 +1,21 @@
+# Ignore everything outside frontend if EAS tries to archive the whole repo
+../adk
+../backend
+../docs
+../.git
+
+# Ignore Docker / web-only files (not needed for mobile builds)
+Dockerfile
+Dockerfile*
+docker-entrypoint.sh
+nginx/
+.dockerignore
+
+# Ignore local junk and build artifacts
+node_modules/
+.expo/
+web-build/
+dist/
+*.log
+.env
+.env.local

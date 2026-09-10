@@ -1,0 +1,165 @@
+{
+  "common": {
+    "back": "பின்செல்"
+  },
+  "languages": {
+    "en": "ஆங்கிலம்",
+    "ko": "கொரியன்"
+  },
+  "timeOfDay": {
+    "morning": "காலை",
+    "afternoon": "மதியம்",
+    "evening": "மாலை"
+  },
+  "home": {
+    "greeting": "{{timeOfDay}} வணக்கம்! {{name}}",
+    "subtitle": "இன்று நான் உங்களுக்கு என்ன செய்ய முடியும்?",
+    "yourBalance": "உங்கள் இருப்பு",
+    "creditCard": "கிரெடிட் கார்டு",
+    "primary": "முதன்மை",
+    "savingsLine": "சேமிப்பு - {{accountNo}}",
+    "finance": "நிதி",
+    "myTransactions": "எனது பரிவர்த்தனைகள்",
+    "financeAnalysis": "நிதி பகுப்பாய்வு",
+    "myBudget": "எனது பட்ஜெட்",
+    "voiceCtaTitle": "AI-இயங்கும் வங்கியைச் செயல்படுத்துங்கள் — பேசினால் போதும்.",
+    "startTalking": "பேசத் தொடங்குங்கள்",
+    "currentLoans": "தற்போதைய கடன்கள்",
+    "accountNo": "கணக்கு எண் : {{accountNo}}",
+    "expireOn": "காலாவதி : {{date}}",
+    "ratePa": "வட்டி {{rate}}% ஆண்டுக்கு"
+  },
+  "chat": {
+    "title": "Finny",
+    "statusOnline": "ஆன்லைனில்",
+    "statusAssistant": "உங்கள் வங்கி உதவியாளர்",
+    "welcome": "மீண்டும் வரவேற்கிறோம், {{name}}! 👋\n\nநான் Finny, உங்கள் தனிப்பட்ட வங்கி உதவியாளர். இருப்பைச் சரிபார்க்க, பணப் பரிமாற்றம் செய்ய, செலவுகளைக் கண்காணிக்க மேலும் பலவற்றுக்கும் நான் உதவ முடியும்!\n\nஇன்று நீங்கள் என்ன செய்ய விரும்புகிறீர்கள்?",
+    "quickActionsTitle": "விரைவு செயல்கள்",
+    "quickActions": {
+      "balance": "💰 இருப்பைச் சரிபார்க்க",
+      "transactions": "📜 பரிவர்த்தனைகள்",
+      "transfer": "💸 500 அனுப்பு"
+    },
+    "quickMessages": {
+      "balance": "கணக்கு 101-ன் இருப்பு என்ன?",
+      "transactions": "கணக்கு 101-ன் சமீபத்திய பரிவர்த்தனைகளைக் காட்டு",
+      "transfer": "கணக்கு 101-லிருந்து 102-க்கு 500 அனுப்பு"
+    },
+    "inputPlaceholder": "ஒரு செய்தியைத் தட்டச்சு செய்யுங்கள்...",
+    "send": "அனுப்பு",
+    "typing": "Finny தட்டச்சு செய்கிறது...",
+    "fallbackSorry": "மன்னிக்கவும், அது எனக்குப் புரியவில்லை.",
+    "errorReachAssistant": "வங்கி உதவியாளரை என்னால் தொடர்பு கொள்ள முடியவில்லை.",
+    "errorDetails": "விவரங்கள்: {{details}}",
+    "errorUnknown": "தெரியாத பிழை"
+  },
+  "accounts": {
+    "title": "எனது கணக்குகள்",
+    "totalNetWorth": "மொத்த நிகர மதிப்பு",
+    "thisMonthChange": "+₹2,345.00 இந்த மாதம்",
+    "types": {
+      "checking": "செக்கிங்",
+      "savings": "சேமிப்பு",
+      "credit": "கிரெடிட்"
+    },
+    "currentBalance": "தற்போதைய இருப்பு",
+    "availableBalance": "கிடைக்கும் இருப்பு",
+    "owedSuffix": "நிலுவை",
+    "creditLimit": "கிரெடிட் வரம்பு",
+    "apy": "APY",
+    "quickStats": {
+      "title": "விரைவு புள்ளிவிவரங்கள்",
+      "incomeThisMonth": "இந்த மாத வருமானம்",
+      "spentThisMonth": "இந்த மாதம் செலவழித்தது",
+      "transfers": "பரிமாற்றங்கள்",
+      "totalSavings": "மொத்த சேமிப்பு"
+    }
+  },
+  "transactions": {
+    "title": "பரிவர்த்தனைகள்",
+    "searchPlaceholder": "பரிவர்த்தனைகளைத் தேடு...",
+    "filters": {
+      "all": "அனைத்தும்",
+      "income": "வருமானம்",
+      "expense": "செலவுகள்",
+      "transfer": "பரிமாற்றங்கள்"
+    },
+    "today": "இன்று",
+    "yesterday": "நேற்று",
+    "emptyTitle": "பரிவர்த்தனைகள் எதுவும் இல்லை",
+    "emptySubtitleSearch": "வேறு தேடலை முயற்சிக்கவும்.",
+    "emptySubtitleDefault": "பரிவர்த்தனைகள் இங்கே தோன்றும்.",
+    "completed": "முடிந்தது"
+  },
+  "budget": {
+    "title": "பட்ஜெட்",
+    "tabs": {
+      "daily": "தினசரி",
+      "week": "வாரம்",
+      "month": "மாதம்",
+      "year": "ஆண்டு"
+    },
+    "monthsShort": [
+      "ஜூன்",
+      "ஜூலை",
+      "ஆக",
+      "செப்",
+      "அக்",
+      "நவ",
+      "டிச",
+      "ஜன",
+      "பிப்"
+    ],
+    "monthTitle": "பிப்ரவரி",
+    "rows": {
+      "budget": "பட்ஜெட்",
+      "costs": "செலவுகள்",
+      "save": "சேமிப்பு"
+    },
+    "monthlyGoal": "மாதாந்திர இலக்கு",
+    "reached": "எட்டியது"
+  },
+  "statistics": {
+    "title": "புள்ளிவிவரங்கள்",
+    "amountSpentThisWeek": "இந்த வாரம் செலவழித்த தொகை",
+    "amountSpentThisMonth": "இந்த மாதம் செலவழித்த தொகை",
+    "amountSpentThisYear": "இந்த ஆண்டு செலவழித்த தொகை",
+    "today": "இன்று",
+    "masterCard": "மாஸ்டர் கார்டு"
+  },
+  "profile": {
+    "title": "சுயவிவரம்",
+    "sections": {
+      "account": "கணக்கு",
+      "preferences": "விருப்பங்கள்",
+      "support": "ஆதரவு"
+    },
+    "items": {
+      "personalInfo": "தனிப்பட்ட தகவல்",
+      "security": "பாதுகாப்பு",
+      "paymentMethods": "கட்டண முறைகள்",
+      "statements": "அறிக்கைகள்",
+      "kyc": "KYC",
+      "notifications": "அறிவிப்புகள்",
+      "biometricLogin": "பயோமெட்ரிக் உள்நுழைவு",
+      "darkMode": "இருண்ட பயன்முறை",
+      "language": "மொழி",
+      "helpCenter": "உதவி மையம்",
+      "contactSupport": "ஆதரவைத் தொடர்பு கொள்ளுங்கள்",
+      "rateApp": "பயன்பாட்டை மதிப்பிடுங்கள்",
+      "about": "பற்றி"
+    },
+    "badges": {
+      "darkModeOn": "இயக்கத்தில்"
+    },
+    "premiumMember": "பிரீமியம் உறுப்பினர்",
+    "quickStats": {
+      "accounts": "கணக்குகள்",
+      "yearsMember": "உறுப்பினர் ஆண்டுகள்",
+      "transactions": "பரிவர்த்தனைகள்"
+    },
+    "logout": "வெளியேறு",
+    "version": "Finny Banking v1.0.0",
+    "languageModalTitle": "மொழியைத் தேர்ந்தெடுக்கவும்"
+  }
+}

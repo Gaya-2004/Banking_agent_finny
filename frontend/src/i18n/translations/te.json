@@ -1,0 +1,165 @@
+{
+  "common": {
+    "back": "వెనుకకు"
+  },
+  "languages": {
+    "en": "ఆంగ్లం",
+    "ko": "కొరియన్"
+  },
+  "timeOfDay": {
+    "morning": "ఉదయం",
+    "afternoon": "మధ్యాహ్నం",
+    "evening": "సాయంత్రం"
+  },
+  "home": {
+    "greeting": "శుభ {{timeOfDay}}! {{name}}",
+    "subtitle": "ఈరోజు నేను మీకు ఏమి చేయగలను?",
+    "yourBalance": "మీ నిల్వ",
+    "creditCard": "క్రెడిట్ కార్డు",
+    "primary": "ప్రాథమిక",
+    "savingsLine": "పొదుపు - {{accountNo}}",
+    "finance": "ఫైనాన్స్",
+    "myTransactions": "నా లావాదేవీలు",
+    "financeAnalysis": "ఫైనాన్స్ విశ్లేషణ",
+    "myBudget": "నా బడ్జెట్",
+    "voiceCtaTitle": "AI-ఆధారిత బ్యాంకింగ్‌ను సక్రియం చేయండి — మాట్లాడితే చాలు.",
+    "startTalking": "మాట్లాడటం ప్రారంభించండి",
+    "currentLoans": "ప్రస్తుత రుణాలు",
+    "accountNo": "ఖాతా నంబర్ : {{accountNo}}",
+    "expireOn": "గడువు : {{date}}",
+    "ratePa": "వడ్డీ {{rate}}% సంవత్సరానికి"
+  },
+  "chat": {
+    "title": "Finny",
+    "statusOnline": "ఆన్‌లైన్",
+    "statusAssistant": "మీ బ్యాంకింగ్ సహాయకుడు",
+    "welcome": "మళ్ళీ స్వాగతం, {{name}}! 👋\n\nనేను Finny, మీ వ్యక్తిగత బ్యాంకింగ్ సహాయకుడిని. నిల్వను తనిఖీ చేయడం, డబ్బు బదిలీ చేయడం, ఖర్చులను ట్రాక్ చేయడం మరియు మరిన్నింటిలో నేను సహాయం చేయగలను!\n\nఈరోజు మీరు ఏమి చేయాలనుకుంటున్నారు?",
+    "quickActionsTitle": "త్వరిత చర్యలు",
+    "quickActions": {
+      "balance": "💰 నిల్వ తనిఖీ",
+      "transactions": "📜 లావాదేవీలు",
+      "transfer": "💸 500 బదిలీ"
+    },
+    "quickMessages": {
+      "balance": "ఖాతా 101 నిల్వ ఎంత?",
+      "transactions": "ఖాతా 101 ఇటీవలి లావాదేవీలను చూపించు",
+      "transfer": "ఖాతా 101 నుండి 102కి 500 బదిలీ చేయి"
+    },
+    "inputPlaceholder": "సందేశాన్ని టైప్ చేయండి...",
+    "send": "పంపు",
+    "typing": "Finny టైప్ చేస్తోంది...",
+    "fallbackSorry": "క్షమించండి, అది నాకు అర్థం కాలేదు.",
+    "errorReachAssistant": "బ్యాంకింగ్ సహాయకుడిని చేరుకోలేకపోయాను.",
+    "errorDetails": "వివరాలు: {{details}}",
+    "errorUnknown": "తెలియని లోపం"
+  },
+  "accounts": {
+    "title": "నా ఖాతాలు",
+    "totalNetWorth": "మొత్తం నికర విలువ",
+    "thisMonthChange": "+₹2,345.00 ఈ నెల",
+    "types": {
+      "checking": "చెకింగ్",
+      "savings": "పొదుపు",
+      "credit": "క్రెడిట్"
+    },
+    "currentBalance": "ప్రస్తుత నిల్వ",
+    "availableBalance": "అందుబాటులో ఉన్న నిల్వ",
+    "owedSuffix": "బాకీ",
+    "creditLimit": "క్రెడిట్ పరిమితి",
+    "apy": "APY",
+    "quickStats": {
+      "title": "త్వరిత గణాంకాలు",
+      "incomeThisMonth": "ఈ నెల ఆదాయం",
+      "spentThisMonth": "ఈ నెల ఖర్చు",
+      "transfers": "బదిలీలు",
+      "totalSavings": "మొత్తం పొదుపు"
+    }
+  },
+  "transactions": {
+    "title": "లావాదేవీలు",
+    "searchPlaceholder": "లావాదేవీలను వెతకండి...",
+    "filters": {
+      "all": "అన్నీ",
+      "income": "ఆదాయం",
+      "expense": "ఖర్చులు",
+      "transfer": "బదిలీలు"
+    },
+    "today": "ఈరోజు",
+    "yesterday": "నిన్న",
+    "emptyTitle": "లావాదేవీలు కనుగొనబడలేదు",
+    "emptySubtitleSearch": "వేరే శోధనను ప్రయత్నించండి.",
+    "emptySubtitleDefault": "లావాదేవీలు ఇక్కడ కనిపిస్తాయి.",
+    "completed": "పూర్తయింది"
+  },
+  "budget": {
+    "title": "బడ్జెట్",
+    "tabs": {
+      "daily": "రోజువారీ",
+      "week": "వారం",
+      "month": "నెల",
+      "year": "సంవత్సరం"
+    },
+    "monthsShort": [
+      "జూన్",
+      "జూలై",
+      "ఆగ",
+      "సెప్",
+      "అక్టో",
+      "నవం",
+      "డిసెం",
+      "జన",
+      "ఫిబ్ర"
+    ],
+    "monthTitle": "ఫిబ్రవరి",
+    "rows": {
+      "budget": "బడ్జెట్",
+      "costs": "ఖర్చులు",
+      "save": "పొదుపు"
+    },
+    "monthlyGoal": "నెలవారీ లక్ష్యం",
+    "reached": "చేరుకుంది"
+  },
+  "statistics": {
+    "title": "గణాంకాలు",
+    "amountSpentThisWeek": "ఈ వారం ఖర్చు చేసిన మొత్తం",
+    "amountSpentThisMonth": "ఈ నెల ఖర్చు చేసిన మొత్తం",
+    "amountSpentThisYear": "ఈ సంవత్సరం ఖర్చు చేసిన మొత్తం",
+    "today": "ఈరోజు",
+    "masterCard": "మాస్టర్ కార్డు"
+  },
+  "profile": {
+    "title": "ప్రొఫైల్",
+    "sections": {
+      "account": "ఖాతా",
+      "preferences": "ప్రాధాన్యతలు",
+      "support": "మద్దతు"
+    },
+    "items": {
+      "personalInfo": "వ్యక్తిగత సమాచారం",
+      "security": "భద్రత",
+      "paymentMethods": "చెల్లింపు పద్ధతులు",
+      "statements": "స్టేట్‌మెంట్‌లు",
+      "kyc": "KYC",
+      "notifications": "నోటిఫికేషన్‌లు",
+      "biometricLogin": "బయోమెట్రిక్ లాగిన్",
+      "darkMode": "డార్క్ మోడ్",
+      "language": "భాష",
+      "helpCenter": "సహాయ కేంద్రం",
+      "contactSupport": "మద్దతును సంప్రదించండి",
+      "rateApp": "యాప్‌కు రేటింగ్ ఇవ్వండి",
+      "about": "గురించి"
+    },
+    "badges": {
+      "darkModeOn": "ఆన్"
+    },
+    "premiumMember": "ప్రీమియం సభ్యుడు",
+    "quickStats": {
+      "accounts": "ఖాతాలు",
+      "yearsMember": "సభ్యత్వ సంవత్సరాలు",
+      "transactions": "లావాదేవీలు"
+    },
+    "logout": "లాగ్ అవుట్",
+    "version": "Finny Banking v1.0.0",
+    "languageModalTitle": "భాషను ఎంచుకోండి"
+  }
+}

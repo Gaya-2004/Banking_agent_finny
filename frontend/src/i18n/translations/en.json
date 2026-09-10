@@ -1,0 +1,165 @@
+{
+  "common": {
+    "back": "Back"
+  },
+  "languages": {
+    "en": "English",
+    "ko": "Korean"
+  },
+  "timeOfDay": {
+    "morning": "morning",
+    "afternoon": "afternoon",
+    "evening": "evening"
+  },
+  "home": {
+    "greeting": "Good {{timeOfDay}}! {{name}}",
+    "subtitle": "What can I do for you today?",
+    "yourBalance": "Your Balance",
+    "creditCard": "Credit card",
+    "primary": "Primary",
+    "savingsLine": "Savings - {{accountNo}}",
+    "finance": "FINANCE",
+    "myTransactions": "My Transactions",
+    "financeAnalysis": "Finance Analysis",
+    "myBudget": "My Budget",
+    "voiceCtaTitle": "Activate your AI-powered banking — just speak.",
+    "startTalking": "Start Talking",
+    "currentLoans": "Current Loans",
+    "accountNo": "Account No : {{accountNo}}",
+    "expireOn": "Expire On : {{date}}",
+    "ratePa": "Rate {{rate}}% p.a"
+  },
+  "chat": {
+    "title": "Finny",
+    "statusOnline": "Online",
+    "statusAssistant": "Your Banking Assistant",
+    "welcome": "Welcome back, {{name}}! 👋\n\nI'm Finny, your personal banking assistant. I can help you check balances, make transfers, track spending, and more!\n\nWhat would you like to do today?",
+    "quickActionsTitle": "Quick Actions",
+    "quickActions": {
+      "balance": "💰 Check Balance",
+      "transactions": "📜 Transactions",
+      "transfer": "💸 Transfer 500"
+    },
+    "quickMessages": {
+      "balance": "What is the balance of account 101?",
+      "transactions": "Show recent transactions for account 101",
+      "transfer": "Transfer 500 from account 101 to 102"
+    },
+    "inputPlaceholder": "Type a message...",
+    "send": "Send",
+    "typing": "Finny is typing...",
+    "fallbackSorry": "Sorry, I did not understand that.",
+    "errorReachAssistant": "I couldn't reach the banking assistant.",
+    "errorDetails": "Details: {{details}}",
+    "errorUnknown": "Unknown error"
+  },
+  "accounts": {
+    "title": "My Accounts",
+    "totalNetWorth": "Total Net Worth",
+    "thisMonthChange": "+₹2,345.00 this month",
+    "types": {
+      "checking": "Checking",
+      "savings": "Savings",
+      "credit": "Credit"
+    },
+    "currentBalance": "Current Balance",
+    "availableBalance": "Available Balance",
+    "owedSuffix": "owed",
+    "creditLimit": "Credit Limit",
+    "apy": "APY",
+    "quickStats": {
+      "title": "Quick Stats",
+      "incomeThisMonth": "Income this month",
+      "spentThisMonth": "Spent this month",
+      "transfers": "Transfers",
+      "totalSavings": "Total Savings"
+    }
+  },
+  "transactions": {
+    "title": "Transactions",
+    "searchPlaceholder": "Search transactions...",
+    "filters": {
+      "all": "All",
+      "income": "Income",
+      "expense": "Expenses",
+      "transfer": "Transfers"
+    },
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "emptyTitle": "No transactions found",
+    "emptySubtitleSearch": "Try a different search.",
+    "emptySubtitleDefault": "Transactions will show up here.",
+    "completed": "Completed"
+  },
+  "budget": {
+    "title": "Budget",
+    "tabs": {
+      "daily": "Daily",
+      "week": "Week",
+      "month": "Month",
+      "year": "Year"
+    },
+    "monthsShort": [
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
+      "Jan",
+      "Feb"
+    ],
+    "monthTitle": "February",
+    "rows": {
+      "budget": "Budget",
+      "costs": "Costs",
+      "save": "Save"
+    },
+    "monthlyGoal": "Monthly Goal",
+    "reached": "Reached"
+  },
+  "statistics": {
+    "title": "Statistics",
+    "amountSpentThisWeek": "Amount spent this week",
+    "amountSpentThisMonth": "Amount spent this month",
+    "amountSpentThisYear": "Amount spent this year",
+    "today": "TODAY",
+    "masterCard": "Master Card"
+  },
+  "profile": {
+    "title": "Profile",
+    "sections": {
+      "account": "Account",
+      "preferences": "Preferences",
+      "support": "Support"
+    },
+    "items": {
+      "personalInfo": "Personal Information",
+      "security": "Security",
+      "paymentMethods": "Payment Methods",
+      "statements": "Statements",
+      "kyc": "KYC",
+      "notifications": "Notifications",
+      "biometricLogin": "Biometric Login",
+      "darkMode": "Dark Mode",
+      "language": "Language",
+      "helpCenter": "Help Center",
+      "contactSupport": "Contact Support",
+      "rateApp": "Rate App",
+      "about": "About"
+    },
+    "badges": {
+      "darkModeOn": "On"
+    },
+    "premiumMember": "Premium Member",
+    "quickStats": {
+      "accounts": "Accounts",
+      "yearsMember": "Years Member",
+      "transactions": "Transactions"
+    },
+    "logout": "Log Out",
+    "version": "Finny Banking v1.0.0",
+    "languageModalTitle": "Choose language"
+  }
+}

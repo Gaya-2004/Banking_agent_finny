@@ -1,0 +1,155 @@
+{
+  "common": {
+    "back": "뒤로"
+  },
+  "languages": {
+    "en": "영어",
+    "ko": "한국어"
+  },
+  "timeOfDay": {
+    "morning": "아침",
+    "afternoon": "오후",
+    "evening": "저녁"
+  },
+  "home": {
+    "greeting": "좋은 {{timeOfDay}}입니다! {{name}}님",
+    "subtitle": "오늘 무엇을 도와드릴까요?",
+    "yourBalance": "잔액",
+    "creditCard": "신용카드",
+    "primary": "기본",
+    "savingsLine": "저축 - {{accountNo}}",
+    "finance": "금융",
+    "myTransactions": "내 거래내역",
+    "financeAnalysis": "금융 분석",
+    "myBudget": "내 예산",
+    "voiceCtaTitle": "AI 기반 뱅킹을 음성으로 시작하세요.",
+    "startTalking": "말하기 시작",
+    "currentLoans": "현재 대출",
+    "accountNo": "계좌번호 : {{accountNo}}",
+    "expireOn": "만료일 : {{date}}",
+    "ratePa": "이율 연 {{rate}}%"
+  },
+  "chat": {
+    "title": "Finny",
+    "statusOnline": "온라인",
+    "statusAssistant": "개인 뱅킹 어시스턴트",
+    "welcome": "{{name}}님, 다시 오신 것을 환영합니다! 👋\n\n저는 개인 뱅킹 어시스턴트 Finny입니다. 잔액 확인, 이체, 지출 추적 등 다양한 도움을 드릴 수 있어요.\n\n무엇을 도와드릴까요?",
+    "quickActionsTitle": "빠른 실행",
+    "quickActions": {
+      "balance": "💰 잔액 확인",
+      "transactions": "📜 거래내역",
+      "transfer": "💸 500 이체"
+    },
+    "quickMessages": {
+      "balance": "101 계좌 잔액을 알려줘.",
+      "transactions": "101 계좌의 최근 거래내역을 보여줘.",
+      "transfer": "101에서 102로 500을 이체해줘."
+    },
+    "inputPlaceholder": "메시지를 입력하세요...",
+    "send": "전송",
+    "typing": "Finny가 입력 중...",
+    "fallbackSorry": "죄송해요. 이해하지 못했어요.",
+    "errorReachAssistant": "뱅킹 어시스턴트에 연결할 수 없어요.",
+    "errorDetails": "상세 정보: {{details}}",
+    "errorUnknown": "알 수 없는 오류"
+  },
+  "accounts": {
+    "title": "내 계좌",
+    "totalNetWorth": "총 순자산",
+    "thisMonthChange": "이번 달 +$2,345.00",
+    "types": {
+      "checking": "입출금",
+      "savings": "저축",
+      "credit": "신용"
+    },
+    "currentBalance": "현재 잔액",
+    "availableBalance": "사용 가능 잔액",
+    "owedSuffix": "미지급",
+    "creditLimit": "신용 한도",
+    "apy": "연이율(APY)",
+    "quickStats": {
+      "title": "빠른 통계",
+      "incomeThisMonth": "이번 달 수입",
+      "spentThisMonth": "이번 달 지출",
+      "transfers": "이체",
+      "totalSavings": "총 저축"
+    }
+  },
+  "transactions": {
+    "title": "거래내역",
+    "searchPlaceholder": "거래 검색...",
+    "filters": {
+      "all": "전체",
+      "income": "수입",
+      "expense": "지출",
+      "transfer": "이체"
+    },
+    "today": "오늘",
+    "yesterday": "어제",
+    "emptyTitle": "거래내역이 없습니다",
+    "emptySubtitleSearch": "다른 검색어를 시도해 보세요.",
+    "emptySubtitleDefault": "거래내역이 여기에 표시됩니다.",
+    "completed": "완료"
+  },
+  "budget": {
+    "title": "예산",
+    "tabs": {
+      "daily": "일간",
+      "week": "주간",
+      "month": "월간",
+      "year": "연간"
+    },
+    "monthsShort": ["6월", "7월", "8월", "9월", "10월", "11월", "12월", "1월", "2월"],
+    "monthTitle": "2월",
+    "rows": {
+      "budget": "예산",
+      "costs": "지출",
+      "save": "저축"
+    },
+    "monthlyGoal": "월간 목표",
+    "reached": "달성"
+  },
+  "statistics": {
+    "title": "통계",
+    "amountSpentThisWeek": "이번 주 지출 금액",
+    "today": "오늘",
+    "masterCard": "마스터카드"
+  },
+  "profile": {
+    "title": "프로필",
+    "sections": {
+      "account": "계정",
+      "preferences": "환경설정",
+      "support": "지원"
+    },
+    "items": {
+      "personalInfo": "개인 정보",
+      "security": "보안",
+      "paymentMethods": "결제 수단",
+      "statements": "명세서",
+      "kyc": "KYC 인증",
+      "notifications": "알림",
+      "biometricLogin": "생체 인증 로그인",
+      "darkMode": "다크 모드",
+      "language": "언어",
+      "helpCenter": "도움말 센터",
+      "contactSupport": "지원 문의",
+      "rateApp": "앱 평가",
+      "about": "정보"
+    },
+    "badges": {
+      "darkModeOn": "켬"
+    },
+    "premiumMember": "프리미엄 회원",
+    "quickStats": {
+      "accounts": "계좌",
+      "yearsMember": "가입 연수",
+      "transactions": "거래"
+    },
+    "logout": "로그아웃",
+    "version": "Finny Banking v1.0.0",
+    "languageModalTitle": "언어 선택"
+  }
+}
+
+
