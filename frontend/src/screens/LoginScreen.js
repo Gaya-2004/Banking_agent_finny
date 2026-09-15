@@ -607,6 +607,8 @@ export default function LoginScreen({ navigation, route }) {
             const AsyncStorage = require('@react-native-async-storage/async-storage').default;
             await AsyncStorage.setItem('userToken', token);
             await AsyncStorage.setItem('userId', String(uid));
+            await AsyncStorage.setItem('lastActiveTimestamp', String(Date.now()));
+            await AsyncStorage.setItem('lastRoute', 'Main');
         }
 
         let balance = 0;

@@ -158,11 +158,7 @@ const getStyles = () => StyleSheet.create({
   },
   actionBtn: {
     flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 16,
+    paddingVertical: 4,
     alignItems: 'center',
     marginHorizontal: 5,
   },
@@ -237,13 +233,9 @@ const getStyles = () => StyleSheet.create({
   },
   billCatBtn: {
     width: '23%',
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
-    paddingVertical: 16,
-    marginBottom: 12,
+    paddingVertical: 4,
+    marginBottom: 16,
   },
   billCatIconWrap: {
     marginBottom: 8,

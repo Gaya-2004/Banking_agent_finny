@@ -30,7 +30,7 @@ const gradients = {
   welcome: ['#6F3CFF', '#4B2BFF', '#0B0830'],
 };
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -41,6 +41,7 @@ import {
   Platform,
   Animated,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useUser } from '../context/UserContext';
@@ -74,6 +75,11 @@ export default function FrontScreen({ navigation }) {
   const { width, height } = useWindowDimensions();
   const [currentSlide, setCurrentSlide] = useState(0);
 
+  // Mark app as opened before so landing screen is skipped on all subsequent app launches
+  useEffect(() => {
+    AsyncStorage.setItem('hasOpenedBefore', 'true').catch(() => {});
+  }, []);
+
   // Animation for slide opacity
   const slideOpacity = useRef(new Animated.Value(1)).current;
 
@@ -102,6 +108,14 @@ export default function FrontScreen({ navigation }) {
   const LAST_SLIDE = SLIDES.length - 1;
   const transitioningRef = useRef(false);
 
+  const markOpenedAndProceed = async () => {
+    try {
+      await AsyncStorage.setItem('hasOpenedBefore', 'true');
+    } catch (_) {}
+    setInteractionMode('touch');
+    navigation.replace('Login');
+  };
+
   const handleNext = () => {
     if (currentSlide < LAST_SLIDE) {
       // A narration-finish callback and a tap can both land here before the fade-out
@@ -123,14 +137,12 @@ export default function FrontScreen({ navigation }) {
         }).start();
       });
     } else {
-      setInteractionMode('touch');
-      navigation.replace('Login');
+      markOpenedAndProceed();
     }
   };
 
   const handleSkip = () => {
-    setInteractionMode('touch');
-    navigation.replace('Login');
+    markOpenedAndProceed();
   };
 
   const slide = SLIDES[Math.min(Math.max(currentSlide, 0), SLIDES.length - 1)];

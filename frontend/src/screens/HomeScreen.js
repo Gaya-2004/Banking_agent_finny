@@ -1631,12 +1631,8 @@ const getStyles = () => StyleSheet.create({
   actionButtonContainer: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: colors.surfaceLight,
-    paddingVertical: 12,
-    borderRadius: 16,
+    paddingVertical: 4,
     marginHorizontal: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
   actionButtonIconWrap: {
     alignItems: 'center',
@@ -1800,11 +1796,7 @@ const getStyles = () => StyleSheet.create({
     width: '23%',
     alignItems: 'center',
     marginBottom: 20,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
+    paddingVertical: 4,
   },
   serviceIconWrap: {
     width: 44,

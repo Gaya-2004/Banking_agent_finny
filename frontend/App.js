@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { View, StyleSheet, TouchableOpacity, Platform, Image, Text, AppState } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { I18nextProvider } from 'react-i18next';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Poppins_300Light,
   Poppins_400Regular,
@@ -158,41 +159,13 @@ function TabNavigator() {
       tabBar={(props) => <PillTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="Cards"
-        component={MyCardsScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="Chat"
-        component={ChatScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="Accounts"
-        component={AccountsScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="PayRecharge"
-        component={PayRechargeScreen}
-        options={{ tabBarButton: () => null }}
-      />
-      <Tab.Screen
-        name="MyQR"
-        component={MyQRScreen}
-        options={{ tabBarButton: () => null }}
-      />
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Cards" component={MyCardsScreen} />
+      <Tab.Screen name="Chat" component={ChatScreen} />
+      <Tab.Screen name="Accounts" component={AccountsScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} />
+      <Tab.Screen name="PayRecharge" component={PayRechargeScreen} />
+      <Tab.Screen name="MyQR" component={MyQRScreen} />
     </Tab.Navigator>
   );
 }
@@ -200,9 +173,15 @@ function TabNavigator() {
 function SessionTimeoutWrapper({ children, navigationRef }) {
   const { userId, logout } = useUser();
   const lastActiveTime = useRef(Date.now());
+  const lastSaveTime = useRef(0);
 
   const resetTimer = () => {
-    lastActiveTime.current = Date.now();
+    const now = Date.now();
+    lastActiveTime.current = now;
+    if (now - lastSaveTime.current > 3000) {
+      lastSaveTime.current = now;
+      AsyncStorage.setItem('lastActiveTimestamp', String(now)).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -335,9 +314,10 @@ const linking = {
 };
 
 function MainLayout({ navigationRef }) {
-  const { isTouchEnabled, isDarkMode } = useUser();
+  const { isTouchEnabled, isDarkMode, userId, isSessionRestored, initialRoute } = useUser();
   const [currentRoute, setCurrentRoute] = useState('Front');
   const insets = useSafeAreaInsets();
+  const hasRestoredNav = useRef(false);
 
   // Sync isDarkMode to global space for dynamic style resolving
   // Keep entry/auth and admin portal pages statically dark-themed as designed
@@ -354,6 +334,27 @@ function MainLayout({ navigationRef }) {
     }
   }, [pageBgColor]);
 
+  // Automatically restore user navigation on app mount/reload if session is still valid
+  useEffect(() => {
+    if (isSessionRestored && navigationRef && navigationRef.isReady() && !hasRestoredNav.current) {
+      hasRestoredNav.current = true;
+      if (userId && initialRoute) {
+        const currentName = navigationRef.getCurrentRoute()?.name;
+        if (currentName === 'Front' || currentName === 'Login' || !currentName) {
+          navigationRef.reset({
+            index: 0,
+            routes: [{ name: initialRoute }],
+          });
+        }
+      } else if (!userId && initialRoute === 'SessionTimeout') {
+        navigationRef.reset({
+          index: 0,
+          routes: [{ name: 'SessionTimeout' }],
+        });
+      }
+    }
+  }, [isSessionRestored, userId, initialRoute, navigationRef]);
+
   return (
     <View style={[styles.appRoot, Platform.OS === 'web' && styles.appRootWeb, { backgroundColor: pageBgColor }]}>
       <View
@@ -368,6 +369,9 @@ function MainLayout({ navigationRef }) {
               const routeName = navigationRef.current.getCurrentRoute()?.name;
               if (routeName) {
                 setCurrentRoute(routeName);
+                if (!['Front', 'Login', 'Register', 'SessionTimeout', 'AdminLogin'].includes(routeName)) {
+                  AsyncStorage.setItem('lastRoute', routeName).catch(() => {});
+                }
               }
             }
           }}

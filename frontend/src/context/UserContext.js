@@ -29,22 +29,59 @@ export function UserProvider({ children }) {
     const [hasGreeted, setHasGreeted] = useState(false);
     const [isDarkMode, setIsDarkMode] = useState(true);
 
+    const [isSessionRestored, setIsSessionRestored] = useState(false);
+    const [initialRoute, setInitialRoute] = useState('Front');
+
     // Load persisted session on mount
     useEffect(() => {
         const loadSession = async () => {
             try {
                 const storedToken = await AsyncStorage.getItem('userToken');
                 const storedUserId = await AsyncStorage.getItem('userId');
-                if (storedToken && storedUserId) {
-                    setToken(storedToken);
-                    setUserId(Number(storedUserId));
-                }
+                const lastActive = await AsyncStorage.getItem('lastActiveTimestamp');
+                const savedRoute = await AsyncStorage.getItem('lastRoute');
+                const hasOpenedBefore = await AsyncStorage.getItem('hasOpenedBefore');
                 const storedTheme = await AsyncStorage.getItem('isDarkMode');
+
                 if (storedTheme !== null) {
                     setIsDarkMode(storedTheme === 'true');
                 }
+
+                const now = Date.now();
+                const TIMEOUT_LIMIT = 5 * 60 * 1000; // 5 minutes session timeout
+
+                if (storedToken && storedUserId) {
+                    const inactiveTime = lastActive ? (now - Number(lastActive)) : 0;
+
+                    if (inactiveTime >= TIMEOUT_LIMIT) {
+                        // Session expired -> clear session & send directly to Login
+                        await AsyncStorage.removeItem('userToken');
+                        await AsyncStorage.removeItem('userId');
+                        await AsyncStorage.removeItem('lastRoute');
+                        await AsyncStorage.removeItem('lastActiveTimestamp');
+                        setToken(null);
+                        setUserId(null);
+                        setInitialRoute('Login');
+                    } else {
+                        // Session still valid -> restore session and stay on saved page or Main
+                        setToken(storedToken);
+                        setUserId(Number(storedUserId));
+                        await AsyncStorage.setItem('lastActiveTimestamp', String(now));
+
+                        const targetRoute = savedRoute && !['Front', 'Login', 'Register', 'SessionTimeout', 'AdminLogin'].includes(savedRoute)
+                            ? savedRoute
+                            : 'Main';
+                        setInitialRoute(targetRoute);
+                    }
+                } else {
+                    // Not logged in -> Skip landing page if opened before and go directly to Login
+                    setInitialRoute(hasOpenedBefore === 'true' ? 'Login' : 'Front');
+                }
             } catch (e) {
                 console.error("Failed to load session", e);
+                setInitialRoute('Front');
+            } finally {
+                setIsSessionRestored(true);
             }
         };
         loadSession();
@@ -115,6 +152,8 @@ export function UserProvider({ children }) {
         setHasGreeted(false);
         await AsyncStorage.removeItem('userToken');
         await AsyncStorage.removeItem('userId');
+        await AsyncStorage.removeItem('lastRoute');
+        await AsyncStorage.removeItem('lastActiveTimestamp');
     };
 
     return (
@@ -128,6 +167,7 @@ export function UserProvider({ children }) {
             isTouchEnabled, setIsTouchEnabled,
             hasGreeted, setHasGreeted,
             isDarkMode, toggleDarkMode,
+            isSessionRestored, initialRoute,
             logout
         }}>
             {children}
