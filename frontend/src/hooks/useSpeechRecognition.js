@@ -185,14 +185,29 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
 
   // --- Native speech capabilities (Android/iOS) ---
 
-  const getNativeCapabilities = () => {
+  const getNativeCapabilities = async () => {
     let available = !!ExpoSpeechRecognitionModule?.start;
     let onDevice = false;
     let defaultPkg = null;
 
-    try { if (typeof isRecognitionAvailable === 'function') available = !!isRecognitionAvailable(); } catch (_) { }
-    try { if (typeof supportsOnDeviceRecognition === 'function') onDevice = !!supportsOnDeviceRecognition(); } catch (_) { }
-    try { defaultPkg = getDefaultRecognitionService?.()?.packageName ?? null; } catch (_) { }
+    try {
+      if (typeof isRecognitionAvailable === 'function') {
+        const res = isRecognitionAvailable();
+        available = res instanceof Promise ? await res : !!res;
+      }
+    } catch (_) { }
+    try {
+      if (typeof supportsOnDeviceRecognition === 'function') {
+        const res = supportsOnDeviceRecognition();
+        onDevice = res instanceof Promise ? await res : !!res;
+      }
+    } catch (_) { }
+    try {
+      if (typeof getDefaultRecognitionService === 'function') {
+        const res = getDefaultRecognitionService();
+        defaultPkg = res?.packageName ?? null;
+      }
+    } catch (_) { }
 
     const continuous = !isAndroid || androidApi == null || androidApi > 31;
     const punctuation = !isAndroid || androidApi == null || androidApi >= 33;
@@ -311,16 +326,16 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
         stopNative('The microphone kept dropping out. Tap the mic to start listening again.');
         return;
       }
-      setTimeout(() => {
+      setTimeout(async () => {
         if (!desiredListeningRef.current) return;
         try {
-          const caps = getNativeCapabilities();
+          const caps = await getNativeCapabilities();
           if (!caps.moduleReady || !caps.listenersReady || !caps.available) return;
           const opts = nativeOptionsRef.current
             ? { ...nativeOptionsRef.current, ...overrides }
             : buildNativeOptions(caps, overrides);
           nativeOptionsRef.current = opts;
-          ExpoSpeechRecognitionModule.start(opts);
+          await ExpoSpeechRecognitionModule.start(opts);
         } catch (e) {
           const msg = friendlyError(e);
           if (msg) setError(msg);
@@ -413,7 +428,6 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
   // --- startListening ---
 
   const startListening = async () => {
-    if (isMicMuted) return; // Strictly enforce global microphone mute
     setError(null);
     setTranscript('');
     accumulatedRef.current = '';
@@ -429,16 +443,36 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined') { setError('Speech recognition not available'); return; }
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { setError('Speech recognition not supported'); return; }
+      if (!SR) {
+        setError('Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.');
+        return;
+      }
+
+      // Proactively trigger microphone permission prompt in browser if not already granted
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream?.getTracks?.().forEach((track) => track.stop());
+        } catch (permErr) {
+          if (permErr?.name === 'NotAllowedError' || permErr?.name === 'PermissionDeniedError') {
+            setError('Microphone permission denied. Allow microphone access in your browser settings.');
+            desiredListeningRef.current = false;
+            setIsListening(false);
+            return;
+          }
+        }
+      }
 
       clearWebRestart();
       webRestartsRef.current = 0;
 
-      // One FRESH recognizer per listening stretch. Restarting the same instance (what this
-      // used to do) makes Chromium throw InvalidStateError, which was swallowed - the mic
-      // was dead while the UI still showed "Listening...".
+      if (recognitionRef.current) {
+        try { recognitionRef.current.abort(); } catch (_) { }
+        recognitionRef.current = null;
+      }
+
       const launch = () => {
-        if (!desiredListeningRef.current || isMicMuted) return;
+        if (!desiredListeningRef.current) return;
 
         const giveUp = (message) => {
           desiredListeningRef.current = false;
@@ -536,6 +570,7 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
         recognitionRef.current = recognition;
         try {
           recognition.start();
+          setIsListening(true);
         } catch (e) {
           // Most often InvalidStateError when the previous instance has not fully released.
           recognitionRef.current = null;
@@ -556,16 +591,25 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
     // --- Native (APK): prefer expo-speech-recognition ---
     if (ExpoSpeechRecognitionModule?.start && typeof addSpeechRecognitionListener === 'function') {
       try {
-        const caps = getNativeCapabilities();
+        const caps = await getNativeCapabilities();
         if (!caps.available) throw { message: 'Speech recognition service unavailable', error: 'service-not-allowed' };
 
-        const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-        if (!perm?.granted) { setError('Microphone permission denied'); desiredListeningRef.current = false; return; }
+        const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync?.();
+        if (perm && !perm.granted && perm.status !== 'granted') {
+          setError('Microphone permission denied. Enable in device settings.');
+          desiredListeningRef.current = false;
+          setIsListening(false);
+          return;
+        }
 
         try {
+          if (ExpoSpeechRecognitionModule?.stop) {
+            try { await ExpoSpeechRecognitionModule.stop(); } catch (_) { }
+          }
           const opts = buildNativeOptions(caps);
           nativeOptionsRef.current = opts;
-          ExpoSpeechRecognitionModule.start(opts);
+          await ExpoSpeechRecognitionModule.start(opts);
+          setIsListening(true);
           return;
         } catch (nativeErr) {
           if (isAndroid) {
@@ -574,7 +618,8 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
               addsPunctuation: false, androidRecognitionServicePackage: undefined,
             });
             nativeOptionsRef.current = relaxed;
-            ExpoSpeechRecognitionModule.start(relaxed);
+            await ExpoSpeechRecognitionModule.start(relaxed);
+            setIsListening(true);
             return;
           }
           throw nativeErr;

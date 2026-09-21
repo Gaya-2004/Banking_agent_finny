@@ -41,7 +41,15 @@ export function UserProvider({ children }) {
                 const lastActive = await AsyncStorage.getItem('lastActiveTimestamp');
                 const savedRoute = await AsyncStorage.getItem('lastRoute');
                 const hasOpenedBefore = await AsyncStorage.getItem('hasOpenedBefore');
+                const hasAccountCreated = await AsyncStorage.getItem('hasAccountCreated');
                 const storedTheme = await AsyncStorage.getItem('isDarkMode');
+
+                // Also check if biometric / secure store has saved credentials from previous account usage
+                let secureSavedUid = null;
+                try {
+                    const { getSecureItem } = require('../utils/secureCredentials');
+                    secureSavedUid = await getSecureItem('savedUserId');
+                } catch (_) {}
 
                 if (storedTheme !== null) {
                     setIsDarkMode(storedTheme === 'true');
@@ -50,11 +58,19 @@ export function UserProvider({ children }) {
                 const now = Date.now();
                 const TIMEOUT_LIMIT = 5 * 60 * 1000; // 5 minutes session timeout
 
+                const hasExistingAccount = (
+                    hasAccountCreated === 'true' ||
+                    hasOpenedBefore === 'true' ||
+                    !!storedUserId ||
+                    !!storedToken ||
+                    !!secureSavedUid
+                );
+
                 if (storedToken && storedUserId) {
                     const inactiveTime = lastActive ? (now - Number(lastActive)) : 0;
 
                     if (inactiveTime >= TIMEOUT_LIMIT) {
-                        // Session expired -> clear session & send directly to Login
+                        // Session expired -> clear session & send directly to Login (Authentication screen)
                         await AsyncStorage.removeItem('userToken');
                         await AsyncStorage.removeItem('userId');
                         await AsyncStorage.removeItem('lastRoute');
@@ -74,8 +90,14 @@ export function UserProvider({ children }) {
                         setInitialRoute(targetRoute);
                     }
                 } else {
-                    // Not logged in -> Skip landing page if opened before and go directly to Login
-                    setInitialRoute(hasOpenedBefore === 'true' ? 'Login' : 'Front');
+                    // Not currently logged in:
+                    // If user has already installed, created an account, or logged in before -> show ONLY Login (Authentication)
+                    // If fresh new install -> show the 3 starting guide screens (Front)
+                    if (hasExistingAccount) {
+                        setInitialRoute('Login');
+                    } else {
+                        setInitialRoute('Front');
+                    }
                 }
             } catch (e) {
                 console.error("Failed to load session", e);
@@ -122,6 +144,7 @@ export function UserProvider({ children }) {
                     if (userData.user) {
                         setUserProfile({
                             ...userData.user,
+                            user_id: userData.user.user_id || userData.user.userId || userId,
                             balance,
                         });
                     }
@@ -154,6 +177,8 @@ export function UserProvider({ children }) {
         await AsyncStorage.removeItem('userId');
         await AsyncStorage.removeItem('lastRoute');
         await AsyncStorage.removeItem('lastActiveTimestamp');
+        await AsyncStorage.setItem('hasAccountCreated', 'true').catch(() => {});
+        await AsyncStorage.setItem('hasOpenedBefore', 'true').catch(() => {});
     };
 
     return (

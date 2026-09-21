@@ -2,6 +2,7 @@
 // A premium glassmorphic registration interface matching the typography, spacings, and theme of LoginScreen.js.
 // Incorporates Name, Email, Password, and Confirm Password fields, SMTP-based OTP, and automatic Savings account opening.
 import React, { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
     View,
     Text,
@@ -177,6 +178,8 @@ export default function RegisterScreen({ navigation }) {
             if (data.userId) {
                 setCreatedUserId(data.userId);
                 setStage('success');
+                AsyncStorage.setItem('hasAccountCreated', 'true').catch(() => {});
+                AsyncStorage.setItem('hasOpenedBefore', 'true').catch(() => {});
             } else {
                 setError('Registration response did not return a valid User ID.');
             }

@@ -64,7 +64,7 @@ const ChatScreen = ({ navigation: navProp }) => {
   const navFromHook = useNavigation();
   const navigation = navProp ?? navFromHook;
   const route = useRoute();
-  const { userId, token, userProfile, interactionMode, isMuted, setIsMuted, setFinnyScreenData } = useUser();
+  const { userId, token, userProfile, interactionMode, isMuted, setIsMuted, isMicMuted, setIsMicMuted, setFinnyScreenData } = useUser();
   const preferredName = userProfile?.first_name ?? 'there';
 
   const {
@@ -331,7 +331,12 @@ const ChatScreen = ({ navigation: navProp }) => {
   };
 
   const handleMicrophonePress = () => {
-    setIsVoiceSessionActive(!isVoiceSessionActive);
+    if (!isVoiceSessionActive) {
+      if (setIsMicMuted) setIsMicMuted(false);
+      setIsVoiceSessionActive(true);
+    } else {
+      setIsVoiceSessionActive(false);
+    }
   };
 
   // Which language Finny listens for (and answers in). Tapping cycles through the

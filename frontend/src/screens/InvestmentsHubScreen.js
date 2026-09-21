@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Circle, G, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 import ScreenBackground from '../components/ScreenBackground';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useUser } from '../context/UserContext';
@@ -245,7 +245,7 @@ export default function InvestmentsHubScreen() {
         <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={5} fill={stroke} opacity={0.3} />
         <G fill="none" stroke={stroke} strokeWidth={1.5}>
           <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={1} />
-          {points.length > 0 && <path d={path} />}
+          {points.length > 0 && <Path d={path} />}
         </G>
       </Svg>
     );

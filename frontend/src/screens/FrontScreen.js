@@ -75,10 +75,6 @@ export default function FrontScreen({ navigation }) {
   const { width, height } = useWindowDimensions();
   const [currentSlide, setCurrentSlide] = useState(0);
 
-  // Mark app as opened before so landing screen is skipped on all subsequent app launches
-  useEffect(() => {
-    AsyncStorage.setItem('hasOpenedBefore', 'true').catch(() => {});
-  }, []);
 
   // Animation for slide opacity
   const slideOpacity = useRef(new Animated.Value(1)).current;
@@ -111,6 +107,7 @@ export default function FrontScreen({ navigation }) {
   const markOpenedAndProceed = async () => {
     try {
       await AsyncStorage.setItem('hasOpenedBefore', 'true');
+      await AsyncStorage.setItem('hasAccountCreated', 'true');
     } catch (_) {}
     setInteractionMode('touch');
     navigation.replace('Login');

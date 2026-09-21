@@ -92,7 +92,7 @@ const FinnyTabButton = ({ children, onPress }) => (
 );
 
 function PillTabBar({ state, descriptors, navigation }) {
-  const { userProfile } = useUser();
+  const { userProfile, setIsMicMuted } = useUser();
   const { isVoiceSessionActive, setIsVoiceSessionActive } = useVoice();
   const activeRoute = state.routes[state.index];
   // Hide bottom bar on Chat screen to keep it immersive (matches typical UX)
@@ -106,7 +106,12 @@ function PillTabBar({ state, descriptors, navigation }) {
   const isActive = (name) => activeRoute?.name === name;
 
   const handleVoiceToggle = () => {
-    setIsVoiceSessionActive(!isVoiceSessionActive);
+    if (!isVoiceSessionActive) {
+      if (setIsMicMuted) setIsMicMuted(false);
+      setIsVoiceSessionActive(true);
+    } else {
+      setIsVoiceSessionActive(false);
+    }
   };
 
   // We use the girl avatar for the AI Chat button in the center
@@ -258,7 +263,7 @@ const linking = {
   ],
   config: {
     screens: {
-      Front: '',
+      Front: 'welcome',
       Login: 'login',
       Register: 'register',
       Main: {
@@ -315,7 +320,7 @@ const linking = {
 
 function MainLayout({ navigationRef }) {
   const { isTouchEnabled, isDarkMode, userId, isSessionRestored, initialRoute } = useUser();
-  const [currentRoute, setCurrentRoute] = useState('Front');
+  const [currentRoute, setCurrentRoute] = useState(initialRoute || 'Front');
   const insets = useSafeAreaInsets();
   const hasRestoredNav = useRef(false);
 
@@ -334,26 +339,24 @@ function MainLayout({ navigationRef }) {
     }
   }, [pageBgColor]);
 
-  // Automatically restore user navigation on app mount/reload if session is still valid
+  // Automatically restore user navigation on app mount/reload if session or auth route is determined
   useEffect(() => {
     if (isSessionRestored && navigationRef && navigationRef.isReady() && !hasRestoredNav.current) {
       hasRestoredNav.current = true;
-      if (userId && initialRoute) {
-        const currentName = navigationRef.getCurrentRoute()?.name;
-        if (currentName === 'Front' || currentName === 'Login' || !currentName) {
-          navigationRef.reset({
-            index: 0,
-            routes: [{ name: initialRoute }],
-          });
-        }
-      } else if (!userId && initialRoute === 'SessionTimeout') {
+      if (initialRoute && initialRoute !== 'Front') {
         navigationRef.reset({
           index: 0,
-          routes: [{ name: 'SessionTimeout' }],
+          routes: [{ name: initialRoute }],
         });
       }
     }
-  }, [isSessionRestored, userId, initialRoute, navigationRef]);
+  }, [isSessionRestored, initialRoute, navigationRef]);
+
+  if (!isSessionRestored) {
+    return (
+      <View style={[styles.appRoot, Platform.OS === 'web' && styles.appRootWeb, { backgroundColor: '#000000' }]} />
+    );
+  }
 
   return (
     <View style={[styles.appRoot, Platform.OS === 'web' && styles.appRootWeb, { backgroundColor: pageBgColor }]}>
@@ -388,7 +391,10 @@ function MainLayout({ navigationRef }) {
           }}
         >
           <StatusBar style={isDarkMode ? "light" : "dark"} />
-          <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Navigator
+            initialRouteName={initialRoute || 'Front'}
+            screenOptions={{ headerShown: false }}
+          >
             {/* First-time landing screen */}
             <Stack.Screen name="Front" component={FrontScreen} />
             {/* User ID login screen */}
