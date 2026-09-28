@@ -164,12 +164,22 @@ export default function MyWalletScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Top Header Row */}
         <View style={styles.topHeader}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => {
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              } else {
+                navigation.navigate('Main');
+              }
+            }}
+            activeOpacity={0.8}
+          >
             <Ionicons name="chevron-back" size={22} color="#FFF" />
           </TouchableOpacity>
 
           <View style={styles.headerTitleCol}>
-            <Text style={styles.screenTitle}>My Wallet</Text>
+            <Text style={styles.screenTitle}>Your Current Balance</Text>
           </View>
 
           <View style={styles.headerRightCol}>

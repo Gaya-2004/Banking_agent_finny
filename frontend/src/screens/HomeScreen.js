@@ -601,7 +601,7 @@ export default function HomeScreen({ navigation }) {
                     navigateFromMenu('MyWallet');
                   }}
                 >
-                  <Text style={styles.dropdownItemText}>My Wallet</Text>
+                  <Text style={styles.dropdownItemText}>Your Current Balance</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
