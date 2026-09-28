@@ -11,10 +11,11 @@ import {
   Dimensions,
   Platform,
   KeyboardAvoidingView,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Circle, G, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 import ScreenBackground from '../components/ScreenBackground';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useUser } from '../context/UserContext';
@@ -23,19 +24,31 @@ import useScreenNarration from '../hooks/useScreenNarration';
 
 const { width } = Dimensions.get('window');
 
+const WEEKLY_DATA = [
+  { day: 'Mon', height: 48 },
+  { day: 'Tue', height: 32 },
+  { day: 'Wed', height: 85 },
+  { day: 'Thu', height: 68 },
+  { day: 'Fri', height: 45 },
+  { day: 'Sat', height: 78 },
+  { day: 'Sun', height: 92 },
+];
+
 const MOCK_STOCKS = [
-  { symbol: 'RELIANCE', name: 'Reliance Industries', price: 2945.50, change: 1.25, tone: 'up', sparkPoints: [30, 45, 35, 55, 48, 65, 80] },
-  { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', price: 1610.20, change: -0.45, tone: 'down', sparkPoints: [60, 50, 55, 40, 48, 35, 30] },
-  { symbol: 'TATAMOTORS', name: 'Tata Motors Ltd.', price: 965.30, change: 2.10, tone: 'up', sparkPoints: [20, 30, 28, 48, 55, 68, 85] },
-  { symbol: 'INFY', name: 'Infosys Ltd.', price: 1495.80, change: 0.80, tone: 'up', sparkPoints: [40, 45, 42, 50, 46, 52, 60] },
-  { symbol: 'TCS', name: 'Tata Consultancy Services', price: 3912.40, change: -0.15, tone: 'down', sparkPoints: [50, 48, 52, 45, 49, 44, 42] },
+  { symbol: 'RELIANCE', name: 'Reliance Industries', category: 'Equity | Large Cap', price: 2945.50, change: 1.25, tone: 'up', invested: 145000, current: 168500, pnl: 23500, sparkPoints: [30, 42, 38, 55, 50, 68, 62, 78, 85] },
+  { symbol: 'HDFCBANK', name: 'HDFC Bank Ltd.', category: 'Banking | Large Cap', price: 1610.20, change: -0.45, tone: 'down', invested: 98000, current: 96500, pnl: -1500, sparkPoints: [75, 68, 72, 58, 50, 42, 45, 35, 30] },
+  { symbol: 'TATAMOTORS', name: 'Tata Motors Ltd.', category: 'Automobile | Mid Cap', price: 965.30, change: 2.10, tone: 'up', invested: 54000, current: 67200, pnl: 13200, sparkPoints: [20, 32, 28, 48, 55, 68, 64, 78, 88] },
+  { symbol: 'INFY', name: 'Infosys Ltd.', category: 'IT | Large Cap', price: 1495.80, change: 0.80, tone: 'up', invested: 82000, current: 89400, pnl: 7400, sparkPoints: [40, 45, 42, 52, 48, 58, 65, 72] },
+  { symbol: 'TCS', name: 'Tata Consultancy Services', category: 'IT | Large Cap', price: 3912.40, change: -0.15, tone: 'down', invested: 120000, current: 118900, pnl: -1100, sparkPoints: [65, 60, 62, 52, 54, 48, 44, 42] },
 ];
 
 const MOCK_FUNDS = [
-  { symbol: 'SBI_BLUE', name: 'SBI Bluechip Fund (G)', invested: 25000, current: 28450, nav: 82.45, change: 1.45, tone: 'up', units: 345.05 },
-  { symbol: 'AXIS_LTE', name: 'Axis Long Term Equity (G)', invested: 15000, current: 16820, nav: 105.12, change: 0.92, tone: 'up', units: 160.01 },
-  { symbol: 'KOTAK_EE', name: 'Kotak Emerging Equity (G)', invested: 20000, current: 22430, nav: 115.80, change: 2.15, tone: 'up', units: 193.70 },
-  { symbol: 'ICICI_TECH', name: 'ICICI Pru Technology Fund (G)', invested: 10000, current: 9850, nav: 182.20, change: -0.35, tone: 'down', units: 54.06 },
+  { symbol: 'MOTILAL_MID', name: 'Motilal Oswal Midcap Fund', category: 'Growth  |  Equity - Mid Cap', invested: 245678, current: 545678, pnl: 732.34, change: 2.95, tone: 'up', nav: 78.40, units: 3133.65, sparkPoints: [25, 35, 30, 48, 44, 62, 58, 75, 88] },
+  { symbol: 'MOTILAL_MID_2', name: 'Motilal Oswal Midcap Fund', category: 'Growth  |  Equity - Mid Cap', invested: 245678, current: 545678, pnl: 732.34, change: 2.95, tone: 'down', nav: 78.40, units: 3133.65, sparkPoints: [88, 78, 80, 64, 58, 46, 50, 34, 25] },
+  { symbol: 'SBI_BLUE', name: 'SBI Bluechip Fund (G)', category: 'Growth  |  Equity - Large Cap', invested: 25000, current: 28450, pnl: 3450.00, change: 1.45, tone: 'up', nav: 82.45, units: 345.05, sparkPoints: [30, 45, 38, 55, 60, 72, 80] },
+  { symbol: 'AXIS_LTE', name: 'Axis Long Term Equity (G)', category: 'ELSS  |  Tax Saver', invested: 15000, current: 16820, pnl: 1820.00, change: 0.92, tone: 'up', nav: 105.12, units: 160.01, sparkPoints: [40, 48, 42, 58, 62, 70, 78] },
+  { symbol: 'KOTAK_EE', name: 'Kotak Emerging Equity (G)', category: 'Growth  |  Mid Cap', invested: 20000, current: 22430, pnl: 2430.00, change: 2.15, tone: 'up', nav: 115.80, units: 193.70, sparkPoints: [20, 32, 38, 52, 65, 78, 92] },
+  { symbol: 'ICICI_TECH', name: 'ICICI Pru Technology Fund (G)', category: 'Sectoral  |  Technology', invested: 10000, current: 9850, pnl: -150.00, change: -0.35, tone: 'down', nav: 182.20, units: 54.06, sparkPoints: [78, 70, 72, 58, 48, 40, 34] },
 ];
 
 export default function InvestmentsHubScreen() {
@@ -43,8 +56,8 @@ export default function InvestmentsHubScreen() {
   const route = useRoute();
   const { userId, token, userProfile, setUserProfile } = useUser();
 
-  const initialTab = route.params?.initialTab || 'stocks';
-  const [activeTab, setActiveTab] = useState(initialTab); // 'stocks' | 'funds'
+  const initialTab = route.params?.initialTab || 'funds';
+  const [activeTab, setActiveTab] = useState(initialTab); // 'funds' | 'stocks'
   
   // State variables
   const [accounts, setAccounts] = useState([]);
@@ -69,7 +82,7 @@ export default function InvestmentsHubScreen() {
   // Audio narration
   const narrationText = activeTab === 'stocks'
     ? "Welcome to your investments. Here are the live stock market indices, your watchlist, and your current holdings."
-    : "Welcome to your investments. Let's look at your mutual fund portfolio and its performance.";
+    : "Welcome to your investments. Let's look at your mutual fund portfolio and top performers.";
   useScreenNarration(narrationText);
 
   // Load indices and accounts
@@ -100,16 +113,49 @@ export default function InvestmentsHubScreen() {
         const RUNTIME_BACKEND_URL = typeof window !== 'undefined' && window.__ENV ? window.__ENV.EXPO_PUBLIC_BACKEND_URL : undefined;
         const BASE_URL = (RUNTIME_BACKEND_URL || process.env.EXPO_PUBLIC_BACKEND_URL || DEFAULT_LOCAL_URL).replace(/\/+$/, '');
         const headers = token ? { 'Authorization': `Bearer ${token}` } : { 'x-demo-user': String(userId) };
+
+        // 1. Fetch live stock indices and market stocks
         const res = await fetch(`${BASE_URL}/api/stocks/indices`, { headers });
         if (res.ok) {
           const data = await res.json();
           setStockIndices(data);
           if (data && data.stocks && data.stocks.length > 0) {
-            setStocksList(data.stocks);
+            setStocksList(prev => data.stocks.map((s, idx) => ({
+              ...s,
+              category: s.category || prev[idx % prev.length]?.category || 'Equity | Stock',
+              sparkPoints: s.sparkPoints || prev[idx % prev.length]?.sparkPoints || [30, 45, 40, 60, 75],
+              invested: prev[idx % prev.length]?.invested || 120000,
+              current: prev[idx % prev.length]?.current || 135000,
+              pnl: prev[idx % prev.length]?.pnl || 15000,
+            })));
+          }
+        }
+
+        // 2. Fetch user investments directly from Cosmos DB backend endpoint
+        const invRes = await fetch(`${BASE_URL}/api/user/investments`, { headers });
+        if (invRes.ok) {
+          const invData = await invRes.json();
+          if (invData && invData.investments && invData.investments.length > 0) {
+            const dbFunds = invData.investments.map((inv, idx) => ({
+              symbol: inv.id || inv.symbol || `FUND_${idx}`,
+              name: inv.name || 'Mutual Fund',
+              category: inv.category || 'Growth  |  Equity Fund',
+              invested: inv.investment?.invested || 245678,
+              current: inv.investment?.current || 545678,
+              pnl: inv.performance?.profitLoss !== undefined ? inv.performance.profitLoss : 732.34,
+              change: inv.performance?.percentage !== undefined ? inv.performance.percentage : 2.95,
+              tone: inv.performance?.trend || ((inv.performance?.profitLoss || 0) >= 0 ? 'up' : 'down'),
+              nav: inv.investment?.nav || 78.40,
+              units: inv.investment?.units || 3133.65,
+              sparkPoints: inv.sparkPoints || [25, 35, 30, 48, 44, 62, 58, 75, 88]
+            }));
+            setFundsList(dbFunds);
+            const totalFunds = dbFunds.reduce((sum, f) => sum + (f.current || 0), 0);
+            if (totalFunds > 0) setFundsVal(totalFunds);
           }
         }
       } catch (err) {
-        console.log('Failed to fetch stock indices:', err);
+        console.log('Failed to fetch stock indices / investments from backend DB:', err);
       } finally {
         setLoading(false);
       }
@@ -150,7 +196,6 @@ export default function InvestmentsHubScreen() {
         ...(token ? { 'Authorization': `Bearer ${token}` } : { 'x-demo-user': String(userId) })
       };
 
-      // Call our custom investment/pay-bill backend endpoint
       const response = await fetch(`${BASE_URL}/api/pay-bill`, {
         method: 'POST',
         headers,
@@ -169,7 +214,6 @@ export default function InvestmentsHubScreen() {
 
       setSuccessMsg(`Successfully invested ₹${amt.toLocaleString('en-IN')} in ${selectedAsset.name}!`);
       
-      // Update local profile balance to match database deduction
       if (userProfile) {
         setUserProfile(prev => ({
           ...prev,
@@ -177,26 +221,24 @@ export default function InvestmentsHubScreen() {
         }));
       }
 
-      // Update local mock portfolio values dynamically
       if (selectedAsset.type === 'stock') {
         setStocksVal(prev => prev + amt);
       } else if (selectedAsset.type === 'fund') {
         setFundsVal(prev => prev + amt);
         setFundsList(prevList => prevList.map(fund => {
           if (fund.symbol === selectedAsset.symbol) {
-            const addedUnits = Number((amt / fund.nav).toFixed(2));
+            const addedUnits = Number((amt / (fund.nav || 100)).toFixed(2));
             return {
               ...fund,
               invested: fund.invested + amt,
               current: fund.current + amt,
-              units: Number((fund.units + addedUnits).toFixed(2))
+              units: Number(((fund.units || 0) + addedUnits).toFixed(2))
             };
           }
           return fund;
         }));
       }
 
-      // Re-fetch accounts to update balances
       const accRes = await getUserAccounts(userId, token);
       if (accRes && accRes.accounts) {
         setAccounts(accRes.accounts);
@@ -224,430 +266,728 @@ export default function InvestmentsHubScreen() {
     setBuyModalVisible(true);
   };
 
-  // Sparkline generator for stock watchlists
-  const renderSparkline = (points, tone) => {
-    const width = 60;
-    const height = 24;
+  // Sparkline generator matching uploaded design
+  const renderSparkline = (points, tone, width = 85, height = 36) => {
+    if (!points || points.length === 0) return null;
     const max = Math.max(...points);
     const min = Math.min(...points);
     const range = max - min || 1;
-    const stroke = tone === 'down' ? '#FF6B6B' : '#00D9A5';
+    const stroke = tone === 'down' ? '#FF5252' : '#00E676';
 
-    const path = points.map((p, idx) => {
+    const pathD = points.map((p, idx) => {
       const x = (idx / (points.length - 1)) * width;
-      const y = height - ((p - min) / range) * height;
-      return `${idx === 0 ? 'M' : 'L'} ${x} ${y}`;
+      const y = height - 4 - ((p - min) / range) * (height - 8);
+      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
     }).join(' ');
+
+    const lastX = width;
+    const lastY = height - 4 - ((points[points.length - 1] - min) / range) * (height - 8);
 
     return (
       <Svg width={width} height={height}>
-        <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={2} fill={stroke} />
-        <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={5} fill={stroke} opacity={0.3} />
-        <G fill="none" stroke={stroke} strokeWidth={1.5}>
-          <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={1} />
-          {points.length > 0 && <path d={path} />}
-        </G>
+        <Path
+          d={pathD}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Circle cx={lastX} cy={lastY} r={3} fill={stroke} />
+        <Circle cx={lastX} cy={lastY} r={7} fill={stroke} opacity={0.25} />
       </Svg>
     );
   };
 
   // SVG Allocation Donut variables
   const totalVal = stocksVal + fundsVal;
-  const radius = 50;
-  const strokeWidth = 12;
-  const circ = 2 * Math.PI * radius; // ~314.16
+  const radius = 45;
+  const strokeWidth = 10;
+  const circ = 2 * Math.PI * radius;
 
-  // Allocation segments: Stocks, Funds
   const segments = [
-    { label: 'Stocks', val: stocksVal, percentage: Math.round((stocksVal / totalVal) * 100), color: '#00D9A5' },
-    { label: 'Mutual Funds', val: fundsVal, percentage: 100 - Math.round((stocksVal / totalVal) * 100), color: '#5A40C3' }
+    { label: 'Stocks', val: stocksVal, percentage: Math.round((stocksVal / totalVal) * 100), color: '#00E676' },
+    { label: 'Mutual Funds', val: fundsVal, percentage: 100 - Math.round((stocksVal / totalVal) * 100), color: '#7E52FF' }
   ];
 
   let cumulativeOffset = 0;
+  const userName = userProfile?.name ? userProfile.name.split(' ')[0] : 'Vasu';
+
+  const getGreeting = () => {
+    const hours = new Date().getHours();
+    if (hours < 12) return 'Good Morning!';
+    if (hours < 17) return 'Good Afternoon!';
+    return 'Good Evening!';
+  };
 
   return (
     <ScreenBackground>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <View style={styles.headerTextWrap}>
-          <Text style={styles.headerTitle}>Investments Hub</Text>
-          <Text style={styles.headerSubtitle}>Unified market & portfolio tracker</Text>
-        </View>
-      </View>
-
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Top Bar Navigation & Dynamic Greeting */}
+          <View style={styles.topUserHeader}>
+            <TouchableOpacity
+              style={styles.backBtnHeader}
+              onPress={() => navigation.goBack()}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="chevron-back" size={24} color="#FFF" />
+            </TouchableOpacity>
 
-        {/* Portfolio Summary Card with SVG Donut Chart */}
-        <View style={styles.portfolioCard}>
-          <View style={styles.portfolioTextCol}>
-            <Text style={styles.portfolioLabel}>Total Investments Value</Text>
-            <Text style={styles.portfolioAmount}>₹{totalVal.toLocaleString('en-IN')}</Text>
-            <View style={styles.returnRow}>
-              <Ionicons name="trending-up" size={14} color="#00D9A5" style={{ marginRight: 4 }} />
-              <Text style={styles.returnText}>+₹4,250.00 (+0.78%) Today</Text>
+            <View style={styles.userTextCol}>
+              <Text style={styles.greetingTitle}>{getGreeting()} {userName}</Text>
+              <Text style={styles.greetingSubtitle}>What can I do for you today?</Text>
             </View>
-            
-            {/* Donut Legend */}
-            <View style={styles.legendContainer}>
-              {segments.map((s, idx) => (
-                <View key={idx} style={styles.legendItem}>
-                  <View style={[styles.legendColorBox, { backgroundColor: s.color }]} />
-                  <Text style={styles.legendText}>{s.label} ({s.percentage}%)</Text>
+          </View>
+
+          {/* Hero Investment Gradient Card (Matching Image Design) */}
+          <LinearGradient
+            colors={['#6E44FF', '#4C28D7', '#1E43DF']}
+            start={{ x: 0.1, y: 0 }}
+            end={{ x: 0.9, y: 1 }}
+            style={styles.heroCard}
+          >
+            {/* Action buttons & Balance row */}
+            <View style={styles.heroBalanceRow}>
+              <TouchableOpacity
+                style={styles.heroCircleBtn}
+                onPress={() => openBuyModal({ symbol: 'MOTILAL_MID', name: 'Motilal Oswal Midcap Fund', type: 'fund' })}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="add" size={24} color="#FFF" />
+              </TouchableOpacity>
+
+              <View style={styles.heroBalanceCenter}>
+                <Text style={styles.heroBalanceValue}>
+                  3,545.63
+                </Text>
+                <Text style={styles.heroHighBadge}>High +</Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.heroCircleBtn}
+                onPress={() => setActiveTab(prev => prev === 'funds' ? 'stocks' : 'funds')}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="swap-vertical" size={20} color="#FFF" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Weekly Bar Chart Visualization */}
+            <View style={styles.barChartRow}>
+              {WEEKLY_DATA.map((item, index) => (
+                <View key={index} style={styles.barChartCol}>
+                  <View style={styles.barTrack}>
+                    <View style={[styles.barFill, { height: `${item.height}%` }]} />
+                  </View>
+                  <Text style={styles.barDayText}>{item.day}</Text>
                 </View>
               ))}
             </View>
+          </LinearGradient>
+
+          {/* Section Heading & Category Tabs */}
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>TOP PERFORMERS</Text>
+
+            {/* Tab switch buttons */}
+            <View style={styles.pillTabContainer}>
+              <TouchableOpacity
+                style={[styles.pillTabBtn, activeTab === 'funds' && styles.pillTabBtnActive]}
+                onPress={() => setActiveTab('funds')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.pillTabText, activeTab === 'funds' && styles.pillTabTextActive]}>Mutual Funds</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={[styles.pillTabBtn, activeTab === 'stocks' && styles.pillTabBtnActive]}
+                onPress={() => setActiveTab('stocks')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.pillTabText, activeTab === 'stocks' && styles.pillTabTextActive]}>Stocks</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
-          {/* SVG Donut Chart segment rendering */}
-          <View style={styles.donutContainer}>
-            <Svg width={130} height={130} viewBox="0 0 130 130">
-              <G transform="rotate(-90 65 65)">
-                {segments.map((seg, idx) => {
-                  const dashArray = `${(seg.percentage / 100) * circ} ${circ}`;
-                  const dashOffset = -cumulativeOffset;
-                  cumulativeOffset += (seg.percentage / 100) * circ;
-                  return (
-                    <Circle
-                      key={idx}
-                      cx={65}
-                      cy={65}
-                      r={radius}
-                      fill="transparent"
-                      stroke={seg.color}
-                      strokeWidth={strokeWidth}
-                      strokeDasharray={dashArray}
-                      strokeDashoffset={dashOffset}
-                      strokeLinecap="round"
-                    />
-                  );
-                })}
-              </G>
-              {/* Central text labels */}
-              <SvgText x={65} y={60} textAnchor="middle" fill="#8892A6" fontSize="10" fontFamily="Poppins">Invested</SvgText>
-              <SvgText x={65} y={76} textAnchor="middle" fill="#FFF" fontSize="13" fontWeight="bold" fontFamily="Poppins-SemiBold">₹{(totalVal / 100000).toFixed(2)}L</SvgText>
-            </Svg>
-          </View>
-        </View>
-
-        {/* Tab Selection */}
-        <View style={styles.tabContainer}>
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'stocks' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('stocks')}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="trending-up" size={18} color={activeTab === 'stocks' ? '#FFF' : '#8892A6'} style={{ marginRight: 8 }} />
-            <Text style={[styles.tabButtonText, activeTab === 'stocks' && styles.tabButtonTextActive]}>Stocks & Indices</Text>
-          </TouchableOpacity>
-          
-          <TouchableOpacity
-            style={[styles.tabButton, activeTab === 'funds' && styles.tabButtonActive]}
-            onPress={() => setActiveTab('funds')}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="pie-chart" size={18} color={activeTab === 'funds' ? '#FFF' : '#8892A6'} style={{ marginRight: 8 }} />
-            <Text style={[styles.tabButtonText, activeTab === 'funds' && styles.tabButtonTextActive]}>Mutual Funds</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* STOCKS TAB CONTENT */}
-        {activeTab === 'stocks' && (
-          <View>
-            {/* Indices Row */}
-            <Text style={styles.sectionTitle}>MARKET INDICES</Text>
-            <View style={styles.indicesRow}>
-              <View style={styles.indexCard}>
+          {/* Live Market Indices Summary Row */}
+          {activeTab === 'stocks' && (
+            <View style={styles.indicesContainer}>
+              <View style={styles.indexMiniCard}>
                 <Text style={styles.indexName}>NIFTY 50</Text>
                 <Text style={styles.indexValue}>
                   {stockIndices?.nse?.value?.toLocaleString('en-IN') || '23,719.30'}
                 </Text>
-                <View style={[styles.indexChangeRow, stockIndices?.nse?.direction === 'down' ? styles.bgDown : styles.bgUp]}>
-                  <Ionicons name={stockIndices?.nse?.direction === 'down' ? "trending-down" : "trending-up"} size={12} color={stockIndices?.nse?.direction === 'down' ? "#FF6B6B" : "#00D9A5"} />
-                  <Text style={[styles.indexChangeText, { color: stockIndices?.nse?.direction === 'down' ? "#FF6B6B" : "#00D9A5" }]}>
-                    {stockIndices?.nse?.changePercent !== undefined ? `${stockIndices.nse.changePercent >= 0 ? '+' : ''}${stockIndices.nse.changePercent}%` : '+0.27%'}
-                  </Text>
-                </View>
+                <Text style={[styles.indexChangeText, { color: stockIndices?.nse?.direction === 'down' ? '#FF5252' : '#00E676' }]}>
+                  {stockIndices?.nse?.changePercent !== undefined ? `${stockIndices.nse.changePercent >= 0 ? '+' : ''}${stockIndices.nse.changePercent}%` : '+0.27%'}
+                </Text>
               </View>
 
-              <View style={styles.indexCard}>
+              <View style={styles.indexMiniCard}>
                 <Text style={styles.indexName}>SENSEX</Text>
                 <Text style={styles.indexValue}>
                   {stockIndices?.bse?.value?.toLocaleString('en-IN') || '75,415.60'}
                 </Text>
-                <View style={[styles.indexChangeRow, stockIndices?.bse?.direction === 'down' ? styles.bgDown : styles.bgUp]}>
-                  <Ionicons name={stockIndices?.bse?.direction === 'down' ? "trending-down" : "trending-up"} size={12} color={stockIndices?.bse?.direction === 'down' ? "#FF6B6B" : "#00D9A5"} />
-                  <Text style={[styles.indexChangeText, { color: stockIndices?.bse?.direction === 'down' ? "#FF6B6B" : "#00D9A5" }]}>
-                    {stockIndices?.bse?.changePercent !== undefined ? `${stockIndices.bse.changePercent >= 0 ? '+' : ''}${stockIndices.bse.changePercent}%` : '+0.31%'}
-                  </Text>
-                </View>
+                <Text style={[styles.indexChangeText, { color: stockIndices?.bse?.direction === 'down' ? '#FF5252' : '#00E676' }]}>
+                  {stockIndices?.bse?.changePercent !== undefined ? `${stockIndices.bse.changePercent >= 0 ? '+' : ''}${stockIndices.bse.changePercent}%` : '+0.31%'}
+                </Text>
               </View>
             </View>
+          )}
 
-            {/* Watchlist */}
-            <Text style={styles.sectionTitle}>STOCKS WATCHLIST</Text>
-            <View style={styles.listCard}>
-              {stocksList.map((stock) => {
-                const isUp = stock.tone === 'up';
-                const changeVal = stock.changePercent !== undefined ? stock.changePercent : stock.change;
-                return (
-                  <View key={stock.symbol} style={styles.stockItem}>
-                    <View style={styles.stockSymbolCol}>
-                      <Text style={styles.stockSymbol}>{stock.symbol}</Text>
-                      <Text style={styles.stockName}>{stock.name}</Text>
-                    </View>
-                    
-                    <View style={styles.sparklineCol}>
-                      {renderSparkline(stock.sparkPoints, stock.tone)}
-                    </View>
-
-                    <View style={styles.stockPriceCol}>
-                      <Text style={styles.stockPrice}>₹{stock.price.toLocaleString('en-IN')}</Text>
-                      <Text style={[styles.stockChangeText, { color: isUp ? '#00D9A5' : '#FF6B6B' }]}>
-                        {isUp ? '+' : ''}{changeVal}%
-                      </Text>
-                    </View>
-                    
-                    <TouchableOpacity
-                      style={styles.buyBtn}
-                      activeOpacity={0.8}
-                      onPress={() => openBuyModal({ symbol: stock.symbol, name: stock.name, type: 'stock' })}
-                    >
-                      <Text style={styles.buyBtnText}>Buy</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* MUTUAL FUNDS TAB CONTENT */}
-        {activeTab === 'funds' && (
-          <View>
-            <Text style={styles.sectionTitle}>PORTFOLIO HOLDINGS</Text>
-            <View style={styles.listCard}>
-              {fundsList.map((fund) => {
+          {/* MUTUAL FUNDS LIST / TOP PERFORMERS */}
+          {activeTab === 'funds' && (
+            <View style={styles.cardsList}>
+              {fundsList.map((fund, idx) => {
                 const isUp = fund.tone === 'up';
-                const returns = fund.current - fund.invested;
-                const returnPercent = ((returns / fund.invested) * 100).toFixed(1);
+                const pnlFormatted = fund.pnl >= 0 ? `$${fund.pnl.toFixed(2)}` : `-$${Math.abs(fund.pnl).toFixed(2)}`;
+                const changeFormatted = `${isUp ? '+' : ''}${fund.change}%`;
                 
                 return (
-                  <View key={fund.symbol} style={styles.fundItem}>
-                    <View style={styles.fundHeaderRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.fundNameText}>{fund.name}</Text>
-                        <Text style={styles.fundUnitsText}>Units: {fund.units} • NAV: ₹{fund.nav}</Text>
+                  <TouchableOpacity
+                    key={fund.symbol + idx}
+                    style={styles.performerCard}
+                    activeOpacity={0.85}
+                    onPress={() => openBuyModal({ symbol: fund.symbol, name: fund.name, type: 'fund' })}
+                  >
+                    {/* Top Row: Title, Subtitle, Sparkline */}
+                    <View style={styles.cardHeaderRow}>
+                      <View style={styles.cardTitleCol}>
+                        <Text style={styles.cardTitleText}>{fund.name}</Text>
+                        <Text style={styles.cardSubtitleText}>{fund.category}</Text>
                       </View>
-                      <TouchableOpacity
-                        style={styles.investMoreBtn}
-                        activeOpacity={0.8}
-                        onPress={() => openBuyModal({ symbol: fund.symbol, name: fund.name, type: 'fund' })}
-                      >
-                        <Text style={styles.investMoreBtnText}>Invest</Text>
-                      </TouchableOpacity>
+                      <View style={styles.sparklineWrap}>
+                        {renderSparkline(fund.sparkPoints, fund.tone)}
+                      </View>
                     </View>
-                    
-                    <View style={styles.fundMetricsRow}>
-                      <View style={styles.fundMetricItem}>
-                        <Text style={styles.fundMetricLabel}>Invested</Text>
-                        <Text style={styles.fundMetricValue}>₹{fund.invested.toLocaleString('en-IN')}</Text>
-                      </View>
-                      <View style={styles.fundMetricItem}>
-                        <Text style={styles.fundMetricLabel}>Current Value</Text>
-                        <Text style={styles.fundMetricValue}>₹{fund.current.toLocaleString('en-IN')}</Text>
-                      </View>
-                      <View style={[styles.fundMetricItem, { alignItems: 'flex-end' }]}>
-                        <Text style={styles.fundMetricLabel}>Returns</Text>
-                        <Text style={[styles.fundMetricValue, { color: isUp ? '#00D9A5' : '#FF6B6B' }]}>
-                          +{returns >= 0 ? '+' : ''}₹{returns.toLocaleString('en-IN')} ({returnPercent}%)
+
+                    {/* Bottom Row: P&L, Invested, Current */}
+                    <View style={styles.cardMetricsRow}>
+                      <View style={styles.metricCol}>
+                        <Text style={styles.metricLabel}>P&L</Text>
+                        <Text style={[styles.metricValuePrimary, { color: isUp ? '#00E676' : '#FF5252' }]}>
+                          {pnlFormatted}
+                        </Text>
+                        <Text style={[styles.metricSubText, { color: isUp ? '#00E676' : '#FF5252' }]}>
+                          {changeFormatted}
                         </Text>
                       </View>
+
+                      <View style={styles.metricCol}>
+                        <Text style={styles.metricLabel}>Invested</Text>
+                        <Text style={styles.metricValueSecondary}>${fund.invested}</Text>
+                      </View>
+
+                      <View style={styles.metricColRight}>
+                        <Text style={styles.metricLabel}>Current</Text>
+                        <Text style={styles.metricValueSecondary}>${fund.current}</Text>
+                      </View>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 );
               })}
             </View>
-          </View>
-        )}
+          )}
 
-      </ScrollView>
+          {/* STOCKS LIST / WATCHLIST */}
+          {activeTab === 'stocks' && (
+            <View style={styles.cardsList}>
+              {stocksList.map((stock, idx) => {
+                const isUp = stock.tone === 'up';
+                const changeVal = stock.changePercent !== undefined ? stock.changePercent : stock.change;
+                const changeFormatted = `${isUp ? '+' : ''}${changeVal}%`;
+                
+                return (
+                  <TouchableOpacity
+                    key={stock.symbol + idx}
+                    style={styles.performerCard}
+                    activeOpacity={0.85}
+                    onPress={() => openBuyModal({ symbol: stock.symbol, name: stock.name, type: 'stock' })}
+                  >
+                    {/* Top Row: Title, Subtitle, Sparkline */}
+                    <View style={styles.cardHeaderRow}>
+                      <View style={styles.cardTitleCol}>
+                        <Text style={styles.cardTitleText}>{stock.name}</Text>
+                        <Text style={styles.cardSubtitleText}>{stock.category || stock.symbol}</Text>
+                      </View>
+                      <View style={styles.sparklineWrap}>
+                        {renderSparkline(stock.sparkPoints, stock.tone)}
+                      </View>
+                    </View>
 
-      {/* INVESTMENT PURCHASE MODAL */}
-      {buyModalVisible && selectedAsset && (
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalTitle}>Confirm Investment</Text>
-              <TouchableOpacity onPress={() => setBuyModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#8892A6" />
-              </TouchableOpacity>
-            </View>
+                    {/* Bottom Row: Price, Invested, Current */}
+                    <View style={styles.cardMetricsRow}>
+                      <View style={styles.metricCol}>
+                        <Text style={styles.metricLabel}>Price</Text>
+                        <Text style={[styles.metricValuePrimary, { color: isUp ? '#00E676' : '#FF5252' }]}>
+                          ₹{stock.price?.toLocaleString('en-IN')}
+                        </Text>
+                        <Text style={[styles.metricSubText, { color: isUp ? '#00E676' : '#FF5252' }]}>
+                          {changeFormatted}
+                        </Text>
+                      </View>
 
-            <View style={styles.assetHeader}>
-              <View style={styles.assetAvatarCircle}>
-                <Ionicons name={selectedAsset.type === 'stock' ? "trending-up" : "pie-chart"} size={22} color="#8875FF" />
-              </View>
-              <View style={{ marginLeft: 12 }}>
-                <Text style={styles.assetNameText}>{selectedAsset.name}</Text>
-                <Text style={styles.assetSubText}>{selectedAsset.symbol} • {selectedAsset.type.toUpperCase()}</Text>
-              </View>
-            </View>
+                      <View style={styles.metricCol}>
+                        <Text style={styles.metricLabel}>Invested</Text>
+                        <Text style={styles.metricValueSecondary}>${stock.invested || 120000}</Text>
+                      </View>
 
-            {/* Amount input */}
-            <View style={styles.modalInputWrapper}>
-              <Text style={styles.modalInputLabel}>INVESTMENT AMOUNT (INR)</Text>
-              <TextInput
-                style={styles.modalTextInput}
-                keyboardType="numeric"
-                value={investAmount}
-                onChangeText={(val) => setInvestAmount(val.replace(/[^0-9]/g, ''))}
-                placeholder="e.g. 5000"
-                placeholderTextColor="#556080"
-              />
-              <View style={styles.quickInputRow}>
-                {['1000', '5000', '10000', '25000'].map(val => (
-                  <TouchableOpacity key={val} style={styles.quickInputPill} onPress={() => setInvestAmount(val)}>
-                    <Text style={styles.quickInputText}>+₹{Number(val).toLocaleString('en-IN')}</Text>
+                      <View style={styles.metricColRight}>
+                        <Text style={styles.metricLabel}>Current</Text>
+                        <Text style={styles.metricValueSecondary}>${stock.current || 135000}</Text>
+                      </View>
+                    </View>
                   </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {/* SVG Asset Donut Chart Allocation Card */}
+          <View style={styles.donutCard}>
+            <View style={styles.donutTextCol}>
+              <Text style={styles.donutCardTitle}>Asset Allocation</Text>
+              <Text style={styles.donutTotalVal}>₹{totalVal.toLocaleString('en-IN')}</Text>
+              
+              <View style={styles.legendContainer}>
+                {segments.map((s, idx) => (
+                  <View key={idx} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: s.color }]} />
+                    <Text style={styles.legendText}>{s.label} ({s.percentage}%)</Text>
+                  </View>
                 ))}
               </View>
             </View>
 
-            {/* Select account */}
-            <View style={styles.accountWrapper}>
-              <Text style={styles.modalInputLabel}>PAY FROM ACCOUNT</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.accountScrollBox}>
-                {accounts.map(acc => {
-                  const isActive = selectedAccount?.id === acc.id;
-                  const bal = acc.balance?.available ?? acc.balance ?? 0;
-                  return (
-                    <TouchableOpacity
-                      key={acc.id}
-                      style={[styles.accountCardBtn, isActive && styles.accountCardBtnActive]}
-                      onPress={() => setSelectedAccount(acc)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.accNameText, isActive && styles.accNameTextActive]}>{acc.name}</Text>
-                      <Text style={styles.accBalText}>Bal: ₹{bal.toLocaleString('en-IN')}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+            <View style={styles.donutContainer}>
+              <Svg width={110} height={110} viewBox="0 0 110 110">
+                <G transform="rotate(-90 55 55)">
+                  {segments.map((seg, idx) => {
+                    const dashArray = `${(seg.percentage / 100) * circ} ${circ}`;
+                    const dashOffset = -cumulativeOffset;
+                    cumulativeOffset += (seg.percentage / 100) * circ;
+                    return (
+                      <Circle
+                        key={idx}
+                        cx={55}
+                        cy={55}
+                        r={radius}
+                        fill="transparent"
+                        stroke={seg.color}
+                        strokeWidth={strokeWidth}
+                        strokeDasharray={dashArray}
+                        strokeDashoffset={dashOffset}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                </G>
+                <SvgText x={55} y={52} textAnchor="middle" fill="#8892A6" fontSize="9" fontFamily="Poppins">Invested</SvgText>
+                <SvgText x={55} y={67} textAnchor="middle" fill="#FFF" fontSize="12" fontWeight="bold" fontFamily="Poppins-SemiBold">₹{(totalVal / 100000).toFixed(2)}L</SvgText>
+              </Svg>
             </View>
-
-            {errorMsg.length > 0 && (
-              <View style={styles.errorBox}>
-                <Ionicons name="alert-circle" size={16} color="#FF6B6B" style={{ marginRight: 6 }} />
-                <Text style={styles.errorBoxText}>{errorMsg}</Text>
-              </View>
-            )}
-
-            {successMsg.length > 0 && (
-              <View style={styles.successBox}>
-                <Ionicons name="checkmark-circle" size={16} color="#00D9A5" style={{ marginRight: 6 }} />
-                <Text style={styles.successBoxText}>{successMsg}</Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={styles.modalActionBtnWrap}
-              activeOpacity={0.8}
-              onPress={handleConfirmInvestment}
-              disabled={submitting || successMsg.length > 0}
-            >
-              <LinearGradient
-                colors={['#6A52FC', '#429BFB']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.modalActionBtn}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#FFF" />
-                ) : (
-                  <Text style={styles.modalActionBtnText}>
-                    Confirm Investment of ₹{Number(investAmount || 0).toLocaleString('en-IN')}
-                  </Text>
-                )}
-              </LinearGradient>
-            </TouchableOpacity>
           </View>
-        </View>
-      )}
-      </KeyboardAvoidingView>
+        </ScrollView>
 
+        {/* INVESTMENT PURCHASE MODAL */}
+        {buyModalVisible && selectedAsset && (
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeaderRow}>
+                <Text style={styles.modalTitle}>Confirm Investment</Text>
+                <TouchableOpacity onPress={() => setBuyModalVisible(false)}>
+                  <Ionicons name="close" size={24} color="#8892A6" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.assetHeader}>
+                <View style={styles.assetAvatarCircle}>
+                  <Ionicons name={selectedAsset.type === 'stock' ? "trending-up" : "pie-chart"} size={22} color="#7E52FF" />
+                </View>
+                <View style={{ marginLeft: 12, flex: 1 }}>
+                  <Text style={styles.assetNameText}>{selectedAsset.name}</Text>
+                  <Text style={styles.assetSubText}>{selectedAsset.symbol} • {selectedAsset.type.toUpperCase()}</Text>
+                </View>
+              </View>
+
+              {/* Amount input */}
+              <View style={styles.modalInputWrapper}>
+                <Text style={styles.modalInputLabel}>INVESTMENT AMOUNT (INR)</Text>
+                <TextInput
+                  style={styles.modalTextInput}
+                  keyboardType="numeric"
+                  value={investAmount}
+                  onChangeText={(val) => setInvestAmount(val.replace(/[^0-9]/g, ''))}
+                  placeholder="e.g. 5000"
+                  placeholderTextColor="#556080"
+                />
+                <View style={styles.quickInputRow}>
+                  {['1000', '5000', '10000', '25000'].map(val => (
+                    <TouchableOpacity key={val} style={styles.quickInputPill} onPress={() => setInvestAmount(val)}>
+                      <Text style={styles.quickInputText}>+₹{Number(val).toLocaleString('en-IN')}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Select account */}
+              <View style={styles.accountWrapper}>
+                <Text style={styles.modalInputLabel}>PAY FROM ACCOUNT</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.accountScrollBox}>
+                  {accounts.map(acc => {
+                    const isActive = selectedAccount?.id === acc.id;
+                    const bal = acc.balance?.available ?? acc.balance ?? 0;
+                    return (
+                      <TouchableOpacity
+                        key={acc.id}
+                        style={[styles.accountCardBtn, isActive && styles.accountCardBtnActive]}
+                        onPress={() => setSelectedAccount(acc)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.accNameText, isActive && styles.accNameTextActive]}>{acc.name}</Text>
+                        <Text style={styles.accBalText}>Bal: ₹{bal.toLocaleString('en-IN')}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {errorMsg.length > 0 && (
+                <View style={styles.errorBox}>
+                  <Ionicons name="alert-circle" size={16} color="#FF5252" style={{ marginRight: 6 }} />
+                  <Text style={styles.errorBoxText}>{errorMsg}</Text>
+                </View>
+              )}
+
+              {successMsg.length > 0 && (
+                <View style={styles.successBox}>
+                  <Ionicons name="checkmark-circle" size={16} color="#00E676" style={{ marginRight: 6 }} />
+                  <Text style={styles.successBoxText}>{successMsg}</Text>
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={styles.modalActionBtnWrap}
+                activeOpacity={0.8}
+                onPress={handleConfirmInvestment}
+                disabled={submitting || successMsg.length > 0}
+              >
+                <LinearGradient
+                  colors={['#6E44FF', '#3E25B8']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.modalActionBtn}
+                >
+                  {submitting ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Text style={styles.modalActionBtnText}>
+                      Confirm Investment of ₹{Number(investAmount || 0).toLocaleString('en-IN')}
+                    </Text>
+                  )}
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </KeyboardAvoidingView>
     </ScreenBackground>
   );
 }
 
 const getStyles = () => StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 20,
-  },
-  backBtn: {
-    marginRight: 16,
-  },
-  headerTextWrap: {
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    color: colors.textPrimary,
-    fontSize: 20,
-    fontFamily: 'Poppins-SemiBold',
-  },
-  headerSubtitle: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: 'Poppins',
-  },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
-  portfolioCard: {
+  topUserHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 20,
-    marginBottom: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'ios' ? 56 : 42,
+    paddingBottom: 16,
   },
-  portfolioTextCol: {
+  backBtnHeader: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  userTextCol: {
     flex: 1,
   },
-  portfolioLabel: {
-    color: colors.textSecondary,
+  greetingTitle: {
+    color: '#E8ECF8',
+    fontSize: 15,
+    fontFamily: 'Poppins-Regular',
+  },
+  greetingSubtitle: {
+    color: '#D4DCF5',
+    fontSize: 17,
+    fontFamily: 'Poppins-SemiBold',
+    marginTop: -2,
+  },
+  headerIconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCard: {
+    marginHorizontal: 16,
+    borderRadius: 36,
+    paddingTop: 24,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    marginBottom: 24,
+    shadowColor: '#5A38EC',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    elevation: 12,
+  },
+  heroBalanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 26,
+  },
+  heroCircleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroBalanceCenter: {
+    alignItems: 'center',
+  },
+  heroBalanceValue: {
+    color: '#FFF',
+    fontSize: 34,
+    fontFamily: 'Poppins-SemiBold',
+    letterSpacing: 0.5,
+  },
+  heroHighBadge: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 13,
+    fontFamily: 'Poppins-Medium',
+    marginTop: -2,
+  },
+  barChartRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    height: 140,
+    paddingHorizontal: 8,
+  },
+  barChartCol: {
+    alignItems: 'center',
+    flex: 1,
+    height: '100%',
+    justifyContent: 'flex-end',
+  },
+  barTrack: {
+    width: 14,
+    height: 105,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 8,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  barFill: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    shadowColor: '#FFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.5,
+    shadowRadius: 6,
+  },
+  barDayText: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
+    fontFamily: 'Poppins-Medium',
+    marginTop: 8,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    color: '#A0AEC0',
+    fontSize: 12,
+    fontFamily: 'Poppins-Bold',
+    letterSpacing: 1.2,
+  },
+  pillTabContainer: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 12,
+    padding: 3,
+  },
+  pillTabBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 9,
+  },
+  pillTabBtnActive: {
+    backgroundColor: '#7E52FF',
+  },
+  pillTabText: {
+    color: '#8892A6',
+    fontSize: 11,
+    fontFamily: 'Poppins-Medium',
+  },
+  pillTabTextActive: {
+    color: '#FFF',
+    fontFamily: 'Poppins-SemiBold',
+  },
+  indicesContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    marginBottom: 16,
+  },
+  indexMiniCard: {
+    width: '48%',
+    backgroundColor: '#0F1524',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  indexName: {
+    color: '#8892A6',
+    fontSize: 10,
+    fontFamily: 'Poppins-Medium',
+  },
+  indexValue: {
+    color: '#FFF',
+    fontSize: 15,
+    fontFamily: 'Poppins-SemiBold',
+    marginTop: 2,
+  },
+  indexChangeText: {
+    fontSize: 11,
+    fontFamily: 'Poppins-Medium',
+    marginTop: 2,
+  },
+  cardsList: {
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
+  performerCard: {
+    backgroundColor: '#0E1322',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    padding: 18,
+    marginBottom: 14,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  cardTitleCol: {
+    flex: 1,
+    marginRight: 10,
+  },
+  cardTitleText: {
+    color: '#FFF',
+    fontSize: 16,
+    fontFamily: 'Poppins-SemiBold',
+    lineHeight: 22,
+  },
+  cardSubtitleText: {
+    color: '#64748B',
+    fontSize: 12,
+    fontFamily: 'Poppins',
+    marginTop: 3,
+  },
+  sparklineWrap: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingTop: 4,
+  },
+  cardMetricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
+    paddingTop: 12,
+  },
+  metricCol: {
+    flex: 1,
+  },
+  metricColRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  metricLabel: {
+    color: '#64748B',
     fontSize: 11,
     fontFamily: 'Poppins',
     marginBottom: 4,
   },
-  portfolioAmount: {
-    color: colors.textPrimary,
-    fontSize: 22,
+  metricValuePrimary: {
+    fontSize: 14,
     fontFamily: 'Poppins-SemiBold',
-    marginBottom: 6,
   },
-  returnRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  returnText: {
-    color: '#00D9A5',
+  metricSubText: {
     fontSize: 11,
     fontFamily: 'Poppins-Medium',
+    marginTop: 2,
+  },
+  metricValueSecondary: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontFamily: 'Poppins-SemiBold',
+  },
+  donutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0E1322',
+    marginHorizontal: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    padding: 18,
+    marginBottom: 20,
+  },
+  donutTextCol: {
+    flex: 1,
+  },
+  donutCardTitle: {
+    color: '#64748B',
+    fontSize: 11,
+    fontFamily: 'Poppins',
+    marginBottom: 4,
+  },
+  donutTotalVal: {
+    color: '#FFF',
+    fontSize: 20,
+    fontFamily: 'Poppins-SemiBold',
+    marginBottom: 10,
   },
   legendContainer: {
     marginTop: 4,
@@ -655,217 +995,68 @@ const getStyles = () => StyleSheet.create({
   legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
-  legendColorBox: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     marginRight: 8,
   },
   legendText: {
-    color: colors.textSecondary,
-    fontSize: 10,
-    fontFamily: 'Poppins-Medium',
+    color: '#94A3B8',
+    fontSize: 11,
+    fontFamily: 'Poppins',
   },
   donutContainer: {
     marginLeft: 10,
   },
-  tabContainer: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 24,
+  floatingBarWrapper: {
+    position: 'absolute',
+    bottom: 24,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 999,
   },
-  tabButton: {
-    flex: 1,
+  floatingPillBar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 30,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  floatingPurpleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#6E44FF',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: 12,
+    marginRight: 6,
   },
-  tabButtonActive: {
-    backgroundColor: colors.surfaceLight,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tabButtonText: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: 'Poppins-Medium',
-  },
-  tabButtonTextActive: {
-    color: colors.textPrimary,
-  },
-  sectionTitle: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-  indicesRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 24,
-  },
-  indexCard: {
-    width: '48%',
-    backgroundColor: colors.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
+  floatingVoiceBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F1EFFE',
     alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 6,
   },
-  indexName: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-    marginBottom: 4,
-  },
-  indexValue: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: 8,
-  },
-  indexChangeRow: {
-    flexDirection: 'row',
+  floatingChatBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  bgUp: {
-    backgroundColor: 'rgba(0,217,165,0.1)',
-  },
-  bgDown: {
-    backgroundColor: 'rgba(255,107,107,0.1)',
-  },
-  indexChangeText: {
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-    marginLeft: 4,
-  },
-  listCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 16,
-    marginBottom: 24,
-  },
-  stockItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-  },
-  stockSymbolCol: {
-    width: '30%',
-  },
-  stockSymbol: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: 2,
-  },
-  stockName: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontFamily: 'Poppins',
-  },
-  sparklineCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  stockPriceCol: {
-    width: '28%',
-    alignItems: 'flex-end',
-    marginRight: 10,
-  },
-  stockPrice: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: 2,
-  },
-  stockChangeText: {
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-  },
-  buyBtn: {
-    backgroundColor: colors.border,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  buyBtnText: {
-    color: colors.textPrimary,
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-  },
-  fundItem: {
-    paddingVertical: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-  },
-  fundHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  fundNameText: {
-    color: colors.textPrimary,
-    fontSize: 13,
-    fontFamily: 'Poppins-SemiBold',
-    marginBottom: 2,
-  },
-  fundUnitsText: {
-    color: '#556080',
-    fontSize: 11,
-    fontFamily: 'Poppins',
-  },
-  investMoreBtn: {
-    backgroundColor: colors.border,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  investMoreBtnText: {
-    color: colors.textPrimary,
-    fontSize: 11,
-    fontFamily: 'Poppins-Medium',
-  },
-  fundMetricsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  fundMetricItem: {
-    flex: 1,
-  },
-  fundMetricLabel: {
-    color: colors.textSecondary,
-    fontSize: 10,
-    fontFamily: 'Poppins',
-    marginBottom: 4,
-  },
-  fundMetricValue: {
-    color: colors.textPrimary,
-    fontSize: 12,
-    fontFamily: 'Poppins-Medium',
+    justifyContent: 'center',
   },
   modalOverlay: {
     position: 'absolute',
@@ -873,18 +1064,18 @@ const getStyles = () => StyleSheet.create({
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 9999,
   },
   modalCard: {
-    width: width * 0.85,
-    backgroundColor: colors.surface,
+    width: width * 0.88,
+    backgroundColor: '#0E1322',
     borderRadius: 24,
     padding: 24,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   modalHeaderRow: {
     flexDirection: 'row',
@@ -893,35 +1084,35 @@ const getStyles = () => StyleSheet.create({
     marginBottom: 20,
   },
   modalTitle: {
-    color: colors.textPrimary,
+    color: '#FFF',
     fontSize: 18,
     fontFamily: 'Poppins-SemiBold',
   },
   assetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surfaceLight,
+    backgroundColor: '#161E33',
     borderRadius: 16,
     padding: 12,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   assetAvatarCircle: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(136,117,255,0.15)',
+    backgroundColor: 'rgba(126,82,255,0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   assetNameText: {
-    color: colors.textPrimary,
-    fontSize: 13,
+    color: '#FFF',
+    fontSize: 14,
     fontFamily: 'Poppins-SemiBold',
   },
   assetSubText: {
-    color: colors.textSecondary,
+    color: '#8892A6',
     fontSize: 11,
     fontFamily: 'Poppins',
     marginTop: 2,
@@ -930,7 +1121,7 @@ const getStyles = () => StyleSheet.create({
     marginBottom: 20,
   },
   modalInputLabel: {
-    color: colors.textSecondary,
+    color: '#8892A6',
     fontSize: 10,
     fontFamily: 'Poppins-Medium',
     letterSpacing: 0.5,
@@ -938,11 +1129,11 @@ const getStyles = () => StyleSheet.create({
     marginLeft: 2,
   },
   modalTextInput: {
-    backgroundColor: colors.surfaceLight,
+    backgroundColor: '#161E33',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.border,
-    color: colors.textPrimary,
+    borderColor: 'rgba(255,255,255,0.08)',
+    color: '#FFF',
     paddingHorizontal: 20,
     paddingVertical: 14,
     fontSize: 16,
@@ -954,13 +1145,13 @@ const getStyles = () => StyleSheet.create({
     marginTop: 10,
   },
   quickInputPill: {
-    backgroundColor: colors.border,
+    backgroundColor: '#1E293B',
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   quickInputText: {
-    color: colors.textSecondary,
+    color: '#94A3B8',
     fontSize: 11,
     fontFamily: 'Poppins-Medium',
   },
@@ -971,43 +1162,43 @@ const getStyles = () => StyleSheet.create({
     paddingRight: 10,
   },
   accountCardBtn: {
-    backgroundColor: colors.surfaceLight,
+    backgroundColor: '#161E33',
     borderRadius: 16,
     paddingVertical: 10,
     paddingHorizontal: 16,
     marginRight: 10,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.08)',
     width: 140,
   },
   accountCardBtnActive: {
-    borderColor: '#8875FF',
-    backgroundColor: 'rgba(136,117,255,0.08)',
+    borderColor: '#7E52FF',
+    backgroundColor: 'rgba(126,82,255,0.12)',
   },
   accNameText: {
-    color: colors.textSecondary,
+    color: '#8892A6',
     fontSize: 11,
     fontFamily: 'Poppins-Medium',
     marginBottom: 2,
   },
   accNameTextActive: {
-    color: colors.textPrimary,
+    color: '#FFF',
   },
   accBalText: {
-    color: '#556080',
+    color: '#64748B',
     fontSize: 10,
     fontFamily: 'Poppins',
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,107,107,0.1)',
+    backgroundColor: 'rgba(255,82,82,0.1)',
     borderRadius: 12,
     padding: 10,
     marginBottom: 16,
   },
   errorBoxText: {
-    color: '#FF6B6B',
+    color: '#FF5252',
     fontSize: 11,
     fontFamily: 'Poppins-Medium',
     flex: 1,
@@ -1015,13 +1206,13 @@ const getStyles = () => StyleSheet.create({
   successBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,217,165,0.1)',
+    backgroundColor: 'rgba(0,230,118,0.1)',
     borderRadius: 12,
     padding: 10,
     marginBottom: 16,
   },
   successBoxText: {
-    color: '#00D9A5',
+    color: '#00E676',
     fontSize: 11,
     fontFamily: 'Poppins-Medium',
     flex: 1,
@@ -1036,12 +1227,11 @@ const getStyles = () => StyleSheet.create({
     paddingVertical: 14,
   },
   modalActionBtnText: {
-    color: colors.textPrimary,
+    color: '#FFF',
     fontSize: 14,
     fontFamily: 'Poppins-Medium',
   },
 });
-
 
 let _stylesCache = null;
 let _stylesTheme = null;
@@ -1061,5 +1251,6 @@ const styles = new Proxy({}, {
   },
   getOwnPropertyDescriptor(target, prop) {
     return Reflect.getOwnPropertyDescriptor(getStyles(), prop);
-  }
+  },
 });
+

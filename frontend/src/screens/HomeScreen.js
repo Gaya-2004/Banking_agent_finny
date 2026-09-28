@@ -621,18 +621,27 @@ export default function HomeScreen({ navigation }) {
 
         {/* Your Balance Card */}
         <View style={styles.balanceCard}>
-          <View style={styles.balanceCardHeader}>
-            <Text style={styles.balanceCardLabel}>Your Balance</Text>
-            <TouchableOpacity style={styles.hideBalanceBtn} onPress={() => setHideBalance(!hideBalance)}>
-              <Ionicons name={hideBalance ? "eye-off" : "eye"} size={14} color="#8892A6" />
-              <Text style={styles.hideBalanceText}>{hideBalance ? "Show" : "Hide"}</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('MyWallet')}
+            style={{ width: '100%' }}
+          >
+            <View style={styles.balanceCardHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={styles.balanceCardLabel}>Your Balance</Text>
+                <Ionicons name="chevron-forward" size={16} color="#8892A6" style={{ marginLeft: 4 }} />
+              </View>
+              <TouchableOpacity style={styles.hideBalanceBtn} onPress={(e) => { e.stopPropagation(); setHideBalance(!hideBalance); }}>
+                <Ionicons name={hideBalance ? "eye-off" : "eye"} size={14} color="#8892A6" />
+                <Text style={styles.hideBalanceText}>{hideBalance ? "Show" : "Hide"}</Text>
+              </TouchableOpacity>
+            </View>
 
-          <Text style={styles.balanceCardAmount}>
-            <Text style={styles.currencySymbolInr}>₹</Text>
-            {hideBalance ? "*******" : formatINRNumber(totalBalance)}
-          </Text>
+            <Text style={styles.balanceCardAmount}>
+              <Text style={styles.currencySymbolInr}>₹</Text>
+              {hideBalance ? "*******" : formatINRNumber(totalBalance)}
+            </Text>
+          </TouchableOpacity>
 
           <View style={styles.actionButtonsRow}>
             <ActionButton icon="send" label="Send" size={actionBtnSize} onPress={() => navigation.navigate('SendOptions')} />

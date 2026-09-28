@@ -38,5 +38,6 @@ export { default as HelpScreen } from './HelpScreen';
 export { default as SupportScreen } from './SupportScreen';
 export { default as AboutScreen } from './AboutScreen';
 export { default as SettingsScreen } from './SettingsScreen';
+export { default as MyWalletScreen } from './MyWalletScreen';
 
 

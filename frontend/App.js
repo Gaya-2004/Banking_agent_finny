@@ -61,6 +61,7 @@ import {
   SupportScreen,
   AboutScreen,
   SettingsScreen,
+  MyWalletScreen,
 } from './src/screens';
 import { UserProvider, useUser } from './src/context/UserContext';
 import { colors, gradients } from './src/theme/colors';
@@ -433,6 +434,7 @@ function MainLayout({ navigationRef }) {
             <Stack.Screen name="Support" component={SupportScreen} />
             <Stack.Screen name="About" component={AboutScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
+            <Stack.Screen name="MyWallet" component={MyWalletScreen} />
           </Stack.Navigator>
         </NavigationContainer>
       </View>
