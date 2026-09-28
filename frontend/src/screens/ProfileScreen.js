@@ -77,7 +77,19 @@ const GAS_PROVIDERS = [
 
 const ProfileScreen = ({ navigation }) => {
   const { t } = useTranslation();
-  const { userProfile, setUserId, setUserProfile, isDarkMode, toggleDarkMode, logout } = useUser();
+  const { userProfile, userId, setUserId, setUserProfile, isDarkMode, toggleDarkMode, logout } = useUser();
+  const displayUserId = userProfile?.user_id || userProfile?.userId || userId;
+  const [copiedId, setCopiedId] = React.useState(false);
+
+  const handleCopyUserId = () => {
+    if (!displayUserId) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(String(displayUserId));
+    }
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 2000);
+    showAlert('User ID', `Your User ID is: ${displayUserId}\n\nThis ID uniquely identifies your account for secure login and banking transactions.`);
+  };
 
   const isKycVerified = userProfile?.kyc_status?.toLowerCase() === 'approved' || userProfile?.kyc_status?.toLowerCase() === 'verified';
 
@@ -889,6 +901,23 @@ const ProfileScreen = ({ navigation }) => {
           <View style={styles.profileInfo}>
             <Text style={styles.profileName}>{fullName}</Text>
             <Text style={styles.profileEmail}>{email}</Text>
+            {displayUserId ? (
+              <TouchableOpacity
+                style={styles.userIdChip}
+                onPress={handleCopyUserId}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="finger-print-outline" size={13} color={colors.secondary} />
+                <Text style={styles.userIdChipLabel}>User ID: </Text>
+                <Text style={styles.userIdChipValue}>{displayUserId}</Text>
+                <Ionicons
+                  name={copiedId ? "checkmark-circle" : "copy-outline"}
+                  size={12}
+                  color={copiedId ? colors.success : colors.textSecondary}
+                  style={{ marginLeft: 5 }}
+                />
+              </TouchableOpacity>
+            ) : null}
             <View style={styles.memberBadge}>
               <Ionicons name="diamond" size={14} color={colors.secondary} />
               <Text style={styles.memberText}>{t('profile.premiumMember')}</Text>
@@ -1027,6 +1056,7 @@ const ProfileScreen = ({ navigation }) => {
 
             <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
               {[
+                { icon: 'id-card-outline', label: 'User ID', value: displayUserId ? String(displayUserId) : '—', isUserId: true },
                 { icon: 'person-outline', label: 'Full Name', value: userProfile ? `${userProfile.first_name} ${userProfile.last_name}` : '—' },
                 { icon: 'mail-outline', label: 'Email', value: userProfile?.email ?? '—' },
                 { icon: 'call-outline', label: 'Phone', value: userProfile?.phone ? String(userProfile.phone) : '—' },
@@ -1054,21 +1084,37 @@ const ProfileScreen = ({ navigation }) => {
                 { icon: 'card-outline', label: 'Gas Consumer ID', value: userProfile?.gas_consumer_id || '—' },
               ].map((row, i) => (
                 <View key={i} style={styles.infoRow}>
-                  <View style={[styles.infoIconWrap, row.label === 'KYC Status' && isKycVerified ? { backgroundColor: colors.secondary + '20' } : null]}>
+                  <View style={[styles.infoIconWrap, (row.label === 'KYC Status' && isKycVerified) || row.isUserId ? { backgroundColor: colors.secondary + '20' } : null]}>
                     <Ionicons
                       name={row.label === 'KYC Status' && isKycVerified ? 'shield-checkmark' : row.icon}
                       size={18}
-                      color={row.label === 'KYC Status' && isKycVerified ? colors.secondary : colors.secondary}
+                      color={colors.secondary}
                     />
                   </View>
                   <View style={styles.infoTextWrap}>
                     <Text style={styles.infoLabel}>{row.label}</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      {row.label === 'KYC Status' && isKycVerified && (
-                        <Ionicons name="checkmark-circle" size={14} color={colors.secondary} style={{ marginRight: 4 }} />
-                      )}
-                      <Text style={[styles.infoValue, row.label === 'KYC Status' && isKycVerified ? { color: colors.secondary, fontWeight: '700' } : null]}>{row.value}</Text>
-                    </View>
+                    {row.isUserId ? (
+                      <TouchableOpacity
+                        onPress={handleCopyUserId}
+                        style={{ flexDirection: 'row', alignItems: 'center' }}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.infoValue, { color: colors.secondary, fontWeight: '700' }]}>{row.value}</Text>
+                        <Ionicons
+                          name={copiedId ? "checkmark-circle" : "copy-outline"}
+                          size={13}
+                          color={copiedId ? colors.success : colors.secondary}
+                          style={{ marginLeft: 6 }}
+                        />
+                      </TouchableOpacity>
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        {row.label === 'KYC Status' && isKycVerified && (
+                          <Ionicons name="checkmark-circle" size={14} color={colors.secondary} style={{ marginRight: 4 }} />
+                        )}
+                        <Text style={[styles.infoValue, row.label === 'KYC Status' && isKycVerified ? { color: colors.secondary, fontWeight: '700' } : null]}>{row.value}</Text>
+                      </View>
+                    )}
                   </View>
                 </View>
               ))}
@@ -1873,6 +1919,29 @@ const getStyles = () => StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  userIdChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.xs,
+    backgroundColor: 'rgba(66, 155, 251, 0.12)',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: borderRadius.sm,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: 'rgba(66, 155, 251, 0.25)',
+  },
+  userIdChipLabel: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginLeft: 4,
+    fontWeight: '500',
+  },
+  userIdChipValue: {
+    fontSize: 12,
+    color: colors.textPrimary,
+    fontWeight: '700',
   },
   memberBadge: {
     flexDirection: 'row',

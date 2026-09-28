@@ -194,7 +194,7 @@ const extractUtilityBillInfo = (text) => {
 const SPEECH_LANGUAGE_KEY = 'finny.speechLanguage';
 
 export function VoiceProvider({ children, navigationRef }) {
-  const { userId, token, userProfile } = useUser();
+  const { userId, token, userProfile, isMicMuted, setIsMicMuted } = useUser();
   const preferredName = userProfile?.first_name ?? 'there';
 
   // Phase state: 'idle' | 'listening' | 'processing' | 'speaking'
@@ -1628,10 +1628,15 @@ export function VoiceProvider({ children, navigationRef }) {
       // Idle shows no filler text - the bar collapses to its controls instead.
       setDisplayText('');
     } else {
+      if (setIsMicMuted) setIsMicMuted(false);
       if (!pendingTxRef.current) {
         setVoicePhase('listening');
         setDisplayText('Listening... speak naturally');
-        setTimeout(() => startListening(), 300);
+        setTimeout(() => {
+          if (isVoiceSessionActiveRef.current && !pendingTxRef.current) {
+            startListeningRef.current?.();
+          }
+        }, 150);
       }
     }
     return () => {
@@ -1667,7 +1672,10 @@ export function VoiceProvider({ children, navigationRef }) {
         speakBotReply,
         speakNarration,
         cancelNarration,
-        startListening: () => setIsVoiceSessionActive(true),
+        startListening: () => {
+          if (setIsMicMuted) setIsMicMuted(false);
+          setIsVoiceSessionActive(true);
+        },
         stopListening: () => setIsVoiceSessionActive(false),
         cancelSpeech: cancelTts,
         pendingTx,

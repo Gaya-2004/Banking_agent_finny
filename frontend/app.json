@@ -74,7 +74,8 @@
       "expo-localization",
       "@react-native-community/datetimepicker",
       "expo-secure-store",
-      "expo-asset"
+      "expo-asset",
+      "expo-status-bar"
     ],
     "web": {
       "favicon": "./assets/crown.png"

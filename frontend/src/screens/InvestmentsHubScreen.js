@@ -285,6 +285,7 @@ export default function InvestmentsHubScreen() {
 
     return (
       <Svg width={width} height={height}>
+<<<<<<< HEAD
         <Path
           d={pathD}
           fill="none"
@@ -295,6 +296,14 @@ export default function InvestmentsHubScreen() {
         />
         <Circle cx={lastX} cy={lastY} r={3} fill={stroke} />
         <Circle cx={lastX} cy={lastY} r={7} fill={stroke} opacity={0.25} />
+=======
+        <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={2} fill={stroke} />
+        <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={5} fill={stroke} opacity={0.3} />
+        <G fill="none" stroke={stroke} strokeWidth={1.5}>
+          <Circle cx={width} cy={height - ((points[points.length - 1] - min) / range) * height} r={1} />
+          {points.length > 0 && <Path d={path} />}
+        </G>
+>>>>>>> c8f029a5e32233b0a14d2a8c505b3a52e8590025
       </Svg>
     );
   };

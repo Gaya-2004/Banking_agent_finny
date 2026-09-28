@@ -603,8 +603,10 @@ export default function LoginScreen({ navigation, route }) {
 
     // Helper to store session and update global user context
     const completeSuccessfulLogin = async (user, token, uid) => {
+        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+        await AsyncStorage.setItem('hasAccountCreated', 'true').catch(() => {});
+        await AsyncStorage.setItem('hasOpenedBefore', 'true').catch(() => {});
         if (token) {
-            const AsyncStorage = require('@react-native-async-storage/async-storage').default;
             await AsyncStorage.setItem('userToken', token);
             await AsyncStorage.setItem('userId', String(uid));
             await AsyncStorage.setItem('lastActiveTimestamp', String(Date.now()));
