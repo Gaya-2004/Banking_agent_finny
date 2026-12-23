@@ -25,6 +25,8 @@ import {
   FrontScreen,
   LoginScreen,
   RegisterScreen,
+  LegacyLoginPage,
+  LegacyRegisterPage,
   HomeScreen,
   ChatScreen,
   AccountsScreen,
@@ -267,6 +269,8 @@ const linking = {
       Front: 'welcome',
       Login: 'login',
       Register: 'register',
+      LegacyLogin: 'legacy-login',
+      LegacyRegister: 'legacy-register',
       Main: {
         path: 'main',
         screens: {
@@ -402,6 +406,9 @@ function MainLayout({ navigationRef }) {
             <Stack.Screen name="Login" component={LoginScreen} />
             {/* User registration screen */}
             <Stack.Screen name="Register" component={RegisterScreen} />
+            {/* Preserved legacy login and registration screens */}
+            <Stack.Screen name="LegacyLogin" component={LegacyLoginPage} />
+            <Stack.Screen name="LegacyRegister" component={LegacyRegisterPage} />
             <Stack.Screen name="Main" component={TabNavigator} />
             <Stack.Screen name="Budget" component={BudgetScreen} />
             <Stack.Screen name="Statistics" component={StatisticsScreen} />

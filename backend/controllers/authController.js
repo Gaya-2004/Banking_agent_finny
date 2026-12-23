@@ -8,6 +8,9 @@ const {
   verifyUserPassword,
   findUserByIdOrPhone,
   findUserByIdOrPhoneOrEmail,
+  findUserByPhoneInCosmos,
+  createVoiceUserInCosmos,
+  normalizePhoneNumber,
   checkEmailRegistered,
   createNewUserInCosmos,
   resetFailedAttempts,
@@ -28,6 +31,7 @@ const {
 const otpStore = {};         // key: userId, value: { otp, expiresAt }
 const unlockOtpStore = {};   // key: userId, value: { otp, expiresAt }
 const registerStore = {};    // key: email, value: { name, email, password, otp, expiresAt }
+const voiceRegisterStore = {}; // key: normalizedPhone, value: { name, phone, otp, expiresAt }
 const forgotPasswordOtpStore = {}; // key: userId, value: { otp, expiresAt }
 
 // -------------------------------------------------------------
@@ -1026,6 +1030,281 @@ async function verifySignature(req, res) {
   return res.json({ valid: true });
 }
 
+function formatMaskedPhone(phone) {
+  const clean = String(phone || "").replace(/[^0-9]/g, "");
+  return clean.length > 4 ? `XXXXXX${clean.slice(-4)}` : `XXXXXX${clean}`;
+}
+
+function normalizeNameForCompare(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function doesCustomerNameMatch(spokenName, user) {
+  const spokenNorm = normalizeNameForCompare(spokenName);
+  const storedFirst = normalizeNameForCompare(user?.first_name);
+  const storedLast = normalizeNameForCompare(user?.last_name);
+  const storedFull = [storedFirst, storedLast].filter(Boolean).join(" ").trim();
+
+  if (!spokenNorm || !storedFirst) return false;
+  if (spokenNorm === storedFull || spokenNorm === storedFirst) return true;
+  if (storedFull && storedFull.startsWith(`${spokenNorm} `)) return true;
+
+  const spokenTokens = spokenNorm.split(" ");
+  if (spokenTokens[0] === storedFirst) {
+    if (!storedLast || spokenTokens.length === 1) return true;
+    const spokenRest = spokenTokens.slice(1).join(" ");
+    if (spokenRest === storedLast || storedLast.startsWith(spokenRest)) return true;
+  }
+  return false;
+}
+
+function consumeOtpRecord(store, key, submittedOtp) {
+  const record = store[key];
+  if (!record) {
+    return { ok: false, error: "No active OTP request found. Please request a new OTP." };
+  }
+  if (record.expiresAt < Date.now()) {
+    delete store[key];
+    return { ok: false, error: "OTP has expired. Please request a new one." };
+  }
+  if (record.otp !== String(submittedOtp || "").trim()) {
+    return { ok: false, error: "Incorrect OTP. Please try again." };
+  }
+  delete store[key];
+  return { ok: true, record };
+}
+
+async function issueVoiceAuthSession(req, res, { user, action, message, statusCode = 200 }) {
+  const sessionId = crypto.randomBytes(16).toString("hex");
+  const token = jwt.sign({ userId: user.user_id, sessionId }, JWT_SECRET, { expiresIn: "1h" });
+
+  if (!activeSessions.has(user.user_id)) {
+    activeSessions.set(user.user_id, new Set());
+  }
+  activeSessions.get(user.user_id).add(sessionId);
+
+  res.clearCookie("token");
+  res.cookie("token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    maxAge: 3600000
+  });
+
+  try {
+    const { logEvent } = require("./userController");
+    logEvent({ userId: user.user_id, action, status: "success", ip: req.ip, details: { message } }).catch(console.error);
+  } catch (e) {}
+
+  return res.status(statusCode).json({
+    message,
+    token,
+    user: {
+      first_name: user.first_name,
+      last_name: user.last_name,
+      email: user.email,
+      annual_income: user.annual_income,
+      city: user.city,
+      state: user.state,
+      kyc_status: user.kyc_status,
+      user_id: user.user_id,
+      phone: user.phone,
+      risk_profile: user.risk_profile,
+      loans: user.loans,
+      type_of_loan: user.type_of_loan,
+      loan_expiry_date: user.loan_expiry_date,
+      rate_of_interest_for_loans: user.rate_of_interest_for_loans,
+      all_loans: user.all_loans,
+      assets: user.assets,
+      balance: user.account_balance,
+      avatar_url: user.avatar_url
+    }
+  });
+}
+
+/**
+ * Voice-first Login Step 1: Verify customer name + phone exist and match in Cosmos DB, then dispatch OTP.
+ */
+async function initiateVoiceLogin(req, res) {
+  const { name, phone } = req.body;
+  const normalizedPhone = normalizePhoneNumber(phone);
+
+  try {
+    const user = await findUserByPhoneInCosmos(normalizedPhone);
+    if (!user) {
+      return res.status(404).json({
+        code: "ACCOUNT_NOT_FOUND",
+        error: "We couldn't find an account with these details. Would you like to register?"
+      });
+    }
+
+    if (user.is_locked) {
+      return res.status(403).json({
+        code: "ACCOUNT_LOCKED",
+        error: "Your account is currently locked due to multiple failed attempts. Please unlock it or contact support."
+      });
+    }
+
+    if (!doesCustomerNameMatch(name, user)) {
+      return res.status(401).json({
+        code: "NAME_MISMATCH",
+        error: "The customer name did not match our records for that phone number. Please check your details and try again."
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    otpStore[user.user_id] = {
+      otp,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+      channel: "voice_login"
+    };
+
+    console.log(`
+┌────────────────────────────────────────────────────────┐
+│ [VOICE LOGIN OTP] Customer: ${user.first_name || name}
+│                   Phone:    ${normalizedPhone}
+│                   OTP CODE: ${otp}
+│                   EXPIRES:  In 5 minutes
+└────────────────────────────────────────────────────────┘
+`);
+
+    await sendMSG91SMS(normalizedPhone, otp);
+
+    try {
+      const { logEvent } = require("./userController");
+      logEvent({ userId: user.user_id, action: "voice_login_initiate", status: "success", ip: req.ip, details: { phone: normalizedPhone } }).catch(console.error);
+    } catch (e) {}
+
+    return res.json({
+      message: "OTP sent to your registered phone number.",
+      twoFactorRequired: true,
+      userId: user.user_id,
+      customerName: [user.first_name, user.last_name].filter(Boolean).join(" ").trim() || name,
+      phone: formatMaskedPhone(normalizedPhone),
+      devOtp: process.env.NODE_ENV !== "production" ? otp : undefined
+    });
+  } catch (err) {
+    return sendError(res, err, 500);
+  }
+}
+
+/**
+ * Voice-first Login Step 2: Verify 6-digit OTP and issue authenticated JWT session.
+ */
+async function verifyVoiceLogin(req, res) {
+  const { userId, otp } = req.body;
+  const uId = Number(userId);
+  const check = consumeOtpRecord(otpStore, uId, otp);
+  if (!check.ok) {
+    return res.status(400).json({ error: check.error });
+  }
+
+  try {
+    await resetFailedAttempts(uId).catch(() => {});
+    const user = await getUserInfoForUser(uId);
+    if (!user) {
+      return res.status(404).json({ error: "Customer account not found." });
+    }
+    const displayName = user.first_name || "Customer";
+    return await issueVoiceAuthSession(req, res, {
+      user,
+      action: "voice_login_verify",
+      message: `Welcome back, ${displayName}!`
+    });
+  } catch (err) {
+    return sendError(res, err, 500);
+  }
+}
+
+/**
+ * Voice-first Registration Step 1: Ensure phone is not already registered, then dispatch verification OTP.
+ * Never persists unverified customer records to Cosmos DB.
+ */
+async function initiateVoiceRegister(req, res) {
+  const { name, phone } = req.body;
+  const normalizedPhone = normalizePhoneNumber(phone);
+
+  try {
+    const existing = await findUserByPhoneInCosmos(normalizedPhone);
+    if (existing) {
+      return res.status(409).json({
+        code: "PHONE_ALREADY_REGISTERED",
+        error: "This phone number is already registered. Please log in instead."
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    voiceRegisterStore[normalizedPhone] = {
+      name: String(name).trim(),
+      phone: normalizedPhone,
+      otp,
+      expiresAt: Date.now() + 10 * 60 * 1000
+    };
+
+    console.log(`
+┌────────────────────────────────────────────────────────┐
+│ [VOICE REGISTER OTP] Customer: ${name}
+│                      Phone:    ${normalizedPhone}
+│                      OTP CODE: ${otp}
+│                      EXPIRES:  In 10 minutes
+└────────────────────────────────────────────────────────┘
+`);
+
+    await sendMSG91SMS(normalizedPhone, otp);
+
+    try {
+      const { logEvent } = require("./userController");
+      logEvent({ userId: 0, action: "voice_register_initiate", status: "success", ip: req.ip, details: { phone: normalizedPhone } }).catch(console.error);
+    } catch (e) {}
+
+    return res.json({
+      message: "OTP sent successfully to verify your phone number.",
+      phone: formatMaskedPhone(normalizedPhone),
+      devOtp: process.env.NODE_ENV !== "production" ? otp : undefined
+    });
+  } catch (err) {
+    return sendError(res, err, 500);
+  }
+}
+
+/**
+ * Voice-first Registration Step 2: Verify OTP, create customer record in Cosmos DB, and issue JWT session.
+ */
+async function verifyVoiceRegister(req, res) {
+  const { phone, otp } = req.body;
+  const normalizedPhone = normalizePhoneNumber(phone);
+  const check = consumeOtpRecord(voiceRegisterStore, normalizedPhone, otp);
+  if (!check.ok) {
+    return res.status(400).json({ error: check.error });
+  }
+
+  try {
+    const newUserId = await createVoiceUserInCosmos({
+      name: check.record.name,
+      phone: normalizedPhone
+    });
+    const user = await getUserInfoForUser(newUserId);
+    return await issueVoiceAuthSession(req, res, {
+      user,
+      action: "voice_register_verify",
+      message: "Your registration was successful! Welcome to the application.",
+      statusCode: 201
+    });
+  } catch (err) {
+    if (err.code === "PHONE_ALREADY_REGISTERED") {
+      return res.status(409).json({
+        code: "PHONE_ALREADY_REGISTERED",
+        error: "This phone number is already registered. Please log in instead."
+      });
+    }
+    return sendError(res, err, 500);
+  }
+}
+
 module.exports = {
   login,
   sendOTP,
@@ -1039,6 +1318,10 @@ module.exports = {
   verifyForgotPasswordOTP,
   verifyForgotPasswordOTPAndReset,
   verifySignature,
+  initiateVoiceLogin,
+  verifyVoiceLogin,
+  initiateVoiceRegister,
+  verifyVoiceRegister,
   sendOTPEmail,
   sendMSG91SMS,
   sendError

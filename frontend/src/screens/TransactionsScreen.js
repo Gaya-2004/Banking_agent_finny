@@ -28,7 +28,10 @@ const DEFAULT_LOCAL_URL =
   Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
 const BASE_URL = (ENV_BACKEND_URL || DEFAULT_LOCAL_URL).replace(/\/+$/, '');
 
-const TransactionsScreen = ({ navigation }) => {
+import { getAllCustomerTransactions } from '../api/backendClient';
+
+const TransactionsScreen = ({ navigation, route }) => {
+  const filterAccountId = route?.params?.accountId || '';
   const { t } = useTranslation();
   const { userId, token } = useUser();
   const [activeFilter, setActiveFilter] = useState('all');
@@ -51,55 +54,29 @@ const TransactionsScreen = ({ navigation }) => {
     setLoading(true);
     setError(null);
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : { 'x-demo-user': String(userId) };
-      // Step 1: fetch all accounts for user
-      const accRes = await fetch(`${BASE_URL}/api/accounts`, { headers });
-      if (!accRes.ok) throw new Error('Failed to load accounts');
-      const accData = await accRes.json();
-      const accountList = accData.accounts || [];
-
-      // Step 2: fetch transactions for each account in parallel
-      const txnArrays = await Promise.all(
-        accountList.map(async (acc) => {
-          try {
-            const queryParams = new URLSearchParams({
-              accountId: String(acc.id),
-              limit: '100'
-            }).toString();
-            const txRes = await fetch(
-              `${BASE_URL}/api/transactions?${queryParams}`,
-              { headers }
-            );
-            if (!txRes.ok) return [];
-            const txData = await txRes.json();
-            const list = txData.transactions || [];
-            // Tag each transaction with account info for display
-            return list.map((tx) => ({
-              ...tx,
-              accountName: acc.name || acc.type || acc.id,
-              accountType: acc.type || 'checking',
-            }));
-          } catch {
-            return [];
-          }
-        })
+      const txData = await getAllCustomerTransactions(
+        { accountId: filterAccountId, limit: 100 },
+        userId,
+        token
       );
-
-      // Flatten, sort by timestamp desc
-      const all = txnArrays
-        .flat()
-        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      setTransactions(all);
+      setTransactions(txData.transactions || []);
     } catch (e) {
       setError('Could not load transactions. Please try again.');
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, token, filterAccountId]);
 
   useEffect(() => {
     loadTransactions();
-  }, [loadTransactions]);
+  }, [loadTransactions, route?.params?.refreshTimestamp]);
+
+  useEffect(() => {
+    const unsubscribe = navigation?.addListener?.('focus', () => {
+      loadTransactions();
+    });
+    return unsubscribe;
+  }, [navigation, loadTransactions]);
 
   // Map backend transaction type to display category
   const getCategory = (tx) => {
@@ -141,11 +118,12 @@ const TransactionsScreen = ({ navigation }) => {
   };
 
   const filteredTransactions = transactions.filter((txn) => {
+    const q = searchQuery.toLowerCase();
     const desc = (txn.description || '').toLowerCase();
     const acct = (txn.accountName || '').toLowerCase();
-    const matchesSearch =
-      desc.includes(searchQuery.toLowerCase()) ||
-      acct.includes(searchQuery.toLowerCase());
+    const rec = (txn.receiverName || '').toLowerCase();
+    const tid = (txn.transactionId || txn.id || '').toLowerCase();
+    const matchesSearch = desc.includes(q) || acct.includes(q) || rec.includes(q) || tid.includes(q);
     if (!matchesSearch) return false;
 
     const cat = getCategory(txn);
@@ -304,10 +282,12 @@ const TransactionsScreen = ({ navigation }) => {
                           </View>
                           <View style={styles.transactionDetails}>
                             <Text style={styles.transactionMerchant} numberOfLines={1}>
-                              {txn.description || 'Transaction'}
+                              {txn.receiverName
+                                ? `${txn.transactionType || 'Money Transfer'} • ${txn.receiverName}`
+                                : (txn.description || 'Transaction')}
                             </Text>
                             <Text style={styles.transactionDescription} numberOfLines={1}>
-                              {txn.accountName || ''}
+                              {(txn.transactionId || txn.id) + (txn.createdAt ? ` • ${new Date(txn.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : '')}
                             </Text>
                           </View>
                           <View style={styles.transactionAmountContainer}>
@@ -320,8 +300,34 @@ const TransactionsScreen = ({ navigation }) => {
                               {isCredit ? '+' : '-'}
                               {formatINR(txn.amount || 0)}
                             </Text>
-                            <View style={[styles.statusBadge, { backgroundColor: colors.success + '20' }]}>
-                              <Text style={styles.statusText}>{t('transactions.completed')}</Text>
+                            <View
+                              style={[
+                                styles.statusBadge,
+                                {
+                                  backgroundColor:
+                                    (txn.transactionStatus === 'Failed'
+                                      ? colors.error
+                                      : txn.transactionStatus === 'Pending'
+                                      ? '#FFB84D'
+                                      : colors.success) + '20',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.statusText,
+                                  {
+                                    color:
+                                      txn.transactionStatus === 'Failed'
+                                        ? colors.error
+                                        : txn.transactionStatus === 'Pending'
+                                        ? '#FFB84D'
+                                        : colors.success,
+                                  },
+                                ]}
+                              >
+                                {txn.transactionStatus || t('transactions.completed')}
+                              </Text>
                             </View>
                           </View>
                         </TouchableOpacity>

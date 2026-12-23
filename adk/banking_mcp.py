@@ -2,6 +2,10 @@ import os
 import time
 import base64
 import hashlib
+import json
+import urllib.request
+import urllib.error
+import urllib.parse
 from datetime import datetime
 from dotenv import load_dotenv
 from fastmcp import FastMCP
@@ -396,8 +400,8 @@ def get_accounts_by_user(user_id: int) -> str:
     if not items:
         return friendly_response(
             "No Accounts Found",
-            "This customer does not have any linked accounts.",
-            "check another user"
+            "You do not have any linked dummy bank accounts yet.",
+            "create and link a Finny Demo Bank dummy account for you"
         )
 
     lines = []
@@ -1021,6 +1025,177 @@ def approve_loan_application(user_id: int, application_id: str) -> str:
     )
     
     return friendly_response("Approval Successful!", body, "check active loans list")
+
+
+# ==========================================================
+# 13) Dummy Account Linking, Beneficiaries & Atomic Transfers (Backend-connected)
+# ==========================================================
+BACKEND_API_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:3001").rstrip("/")
+
+
+def _call_backend_api(method: str, path: str, user_id: int, payload: dict = None, query: dict = None, extra_headers: dict = None) -> dict:
+    url = f"{BACKEND_API_URL}{path}"
+    if query:
+        clean_q = {k: str(v) for k, v in query.items() if v is not None and str(v) != ""}
+        if clean_q:
+            url = f"{url}?{urllib.parse.urlencode(clean_q)}"
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-demo-user": str(user_id),
+    }
+    if extra_headers:
+        headers.update({k: v for k, v in extra_headers.items() if v})
+
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw = resp.read().decode("utf-8")
+            return {"ok": True, "status": resp.status, "data": json.loads(raw) if raw else {}}
+    except urllib.error.HTTPError as http_err:
+        raw = http_err.read().decode("utf-8", errors="ignore")
+        try:
+            err_json = json.loads(raw) if raw else {}
+        except Exception:
+            err_json = {"error": raw or str(http_err)}
+        return {"ok": False, "status": http_err.code, "data": err_json}
+    except Exception as exc:
+        return {"ok": False, "status": 503, "data": {"error": f"Backend service unreachable: {str(exc)}"}}
+
+
+@mcp.tool()
+def create_dummy_bank_account(user_id: int, account_type: str = "Savings", allow_multiple: bool = False) -> str:
+    """
+    Create and link a simulated Finny Demo Bank account (₹50,000 demo balance) for the authenticated customer.
+    """
+    res = _call_backend_api(
+        "POST",
+        "/api/accounts/dummy/create",
+        user_id,
+        payload={
+            "accountType": account_type or "Savings",
+            "initialBalance": 50000,
+            "bankName": "Finny Demo Bank",
+            "allowMultiple": bool(allow_multiple),
+        },
+    )
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def get_linked_bank_accounts(user_id: int) -> str:
+    """
+    Retrieve all linked dummy bank accounts for the authenticated customer from the backend database.
+    """
+    res = _call_backend_api("GET", "/api/accounts/linked", user_id)
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def get_account_balance(user_id: int, account_id: str = "") -> str:
+    """
+    Retrieve the real stored balance for a specific linked account ID or all linked accounts.
+    """
+    clean_id = (account_id or "").strip()
+    if clean_id:
+        res = _call_backend_api("GET", f"/api/accounts/{urllib.parse.quote(clean_id)}/balance", user_id)
+    else:
+        res = _call_backend_api("GET", "/api/accounts/linked", user_id)
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def add_dummy_beneficiary(
+    user_id: int,
+    name: str,
+    account_number: str = "",
+    bank_name: str = "Finny Demo Bank",
+    ifsc_code: str = "FINY0001234",
+) -> str:
+    """
+    Add and persist a new dummy beneficiary recipient for the authenticated customer.
+    """
+    res = _call_backend_api(
+        "POST",
+        "/api/beneficiaries",
+        user_id,
+        payload={
+            "name": name,
+            "accountNumber": account_number,
+            "bankName": bank_name or "Finny Demo Bank",
+            "ifscCode": ifsc_code or "FINY0001234",
+        },
+    )
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def get_beneficiaries(user_id: int, search: str = "") -> str:
+    """
+    List active dummy beneficiaries (seeded recipients like Mano, Rahul, Priya, Arjun plus customer-added beneficiaries).
+    """
+    res = _call_backend_api("GET", "/api/beneficiaries", user_id, query={"search": search})
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def transfer_money(
+    user_id: int,
+    to_recipient: str,
+    amount: float,
+    from_account_id: str = "",
+    idempotency_key: str = "",
+    description: str = "",
+) -> str:
+    """
+    Execute an atomic, idempotent simulated money transfer from the customer's linked dummy account to a validated beneficiary.
+    Only invoke after explicit customer confirmation.
+    """
+    res = _call_backend_api(
+        "POST",
+        "/api/transfers",
+        user_id,
+        payload={
+            "fromAccountId": from_account_id,
+            "toRecipient": to_recipient,
+            "amount": amount,
+            "idempotencyKey": idempotency_key,
+            "description": description,
+            "requireAccountSelectionWhenMultiple": True,
+        },
+        extra_headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
+    )
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def get_transaction_history(
+    user_id: int,
+    account_id: str = "",
+    beneficiary_name: str = "",
+    limit: int = 10,
+) -> str:
+    """
+    Fetch persisted simulated transaction history for the authenticated customer (optionally filtered by account_id or beneficiary_name).
+    """
+    res = _call_backend_api(
+        "GET",
+        "/api/transactions",
+        user_id,
+        query={"accountId": account_id, "beneficiaryName": beneficiary_name, "limit": limit},
+    )
+    return json.dumps(res["data"])
+
+
+@mcp.tool()
+def get_transaction_status(user_id: int, transaction_id: str = "latest") -> str:
+    """
+    Fetch status and details of a specific transaction ID (or 'latest' for the most recent transaction).
+    """
+    tid = (transaction_id or "latest").strip() or "latest"
+    res = _call_backend_api("GET", f"/api/transactions/{urllib.parse.quote(tid)}", user_id)
+    return json.dumps(res["data"])
 
 
 # ==========================================================

@@ -12,6 +12,7 @@ import {
   pickWebVoice as chooseWebVoice,
   pickFallbackWebVoice as chooseFallbackWebVoice,
 } from '../utils/finnyVoice';
+import { extractSpokenPhone, extractDigitsFromSpeech } from '../utils/voiceAuthParser';
 
 let Speech = null;
 if (Platform.OS !== 'web') {
@@ -187,6 +188,49 @@ const extractUtilityBillInfo = (text) => {
 
   if (!matchedSupplier && !consumerId && !billType) return null;
   return { supplier: matchedSupplier, consumerId, billType };
+};
+
+/** Extract mobile recharge phone number (digits or spoken words), operator, and plan amount */
+const extractMobileRechargeInfo = (text) => {
+  const clean = String(text || '').trim();
+  const lower = clean.toLowerCase();
+
+  let prefilledOperator = null;
+  if (/\bjio\b/i.test(lower)) prefilledOperator = 'JIO';
+  else if (/\bairtel\b/i.test(lower)) prefilledOperator = 'AIRTEL';
+  else if (/\b(?:vi|vodafone)\b/i.test(lower)) prefilledOperator = 'VI';
+  else if (/\bbsnl\b/i.test(lower)) prefilledOperator = 'BSNL';
+
+  let prefilledPhone = null;
+  const digitPhoneMatch = clean.replace(/(?<=\d)\s+(?=\d)/g, '').match(/\b([6-9]\d{9})\b/);
+  if (digitPhoneMatch) {
+    prefilledPhone = digitPhoneMatch[1];
+  } else {
+    const parsed = extractSpokenPhone(clean);
+    if (parsed.valid) prefilledPhone = parsed.phone;
+  }
+
+  // Extract 2-4 digit plan amount without mistaking the 10-digit phone number for a plan amount
+  const textWithoutPhone = prefilledPhone ? clean.replace(new RegExp(prefilledPhone, 'g'), ' ') : clean;
+  const amtMatch = textWithoutPhone.match(/(?:₹|rs\.?\s*|plan\s*(?:of|is)?\s*|for\s*)(\d{2,4})\b/i) ||
+    (!prefilledPhone ? textWithoutPhone.match(/\b(\d{2,4})\b/) : null);
+  const prefilledAmount = amtMatch ? amtMatch[1] : null;
+
+  if (!prefilledPhone && !prefilledOperator && !prefilledAmount) return null;
+  return { prefilledPhone, prefilledOperator, prefilledAmount };
+};
+
+/** Extract transfer recipient name and INR amount from spoken text */
+const extractTransferInfo = (text) => {
+  const clean = String(text || '').trim();
+  const amtMatch = clean.match(/(?:₹|rs\.?\s*)(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:rupees|rs|inr)\b/i);
+  const amount = amtMatch ? (amtMatch[1] || amtMatch[2]) : null;
+  const recMatch = clean.match(/\bto\s+([a-zA-Z]{2,25})\b/i);
+  const recipientName = recMatch && !/^(?:home|login|accounts|transactions|proceed|confirm)$/i.test(recMatch[1])
+    ? recMatch[1].charAt(0).toUpperCase() + recMatch[1].slice(1)
+    : null;
+  if (!amount && !recipientName) return null;
+  return { amount, recipientName };
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -888,7 +932,12 @@ export function VoiceProvider({ children, navigationRef }) {
     //    (Login autofill/OTP, Statements download, etc.)
     {
       if (activeHandler) {
-        if (activeScreen === 'Login') {
+        if (activeScreen === 'Login' || activeScreen === 'Register') {
+          const result = await activeHandler(cleanedText);
+          if (result?.handled) return;
+        }
+
+        if (activeScreen === 'LegacyLogin') {
           // ── OTP branch — any extracted OTP ──
           const otp = extractOTP(cleanedText);
           if (otp) {
@@ -939,7 +988,41 @@ export function VoiceProvider({ children, navigationRef }) {
           }
         }
 
-        if (activeScreen === 'ElectricityBill' || activeScreen === 'UtilityBill' || activeScreen === 'MobileRecharge') {
+        if (activeScreen === 'MobileRecharge') {
+          const isPayIntent = /\b(?:pay|confirm|proceed|yes|recharge now|pay now)\b/i.test(cleanedText);
+          const rechargeInfo = extractMobileRechargeInfo(cleanedText) || {};
+          const result = await activeHandler({ ...rechargeInfo, isPayIntent, text: cleanedText });
+
+          if (result?.handled) {
+            if (result.action === 'prompt_pin' && result.pendingTx) {
+              setPendingTx(result.pendingTx);
+              setPinDigits('');
+              setPinError('');
+              setDisplayText('Enter 4-digit UPI PIN to authorize');
+              setVoicePhase('idle');
+              speakBotReply('Please enter your UPI PIN to confirm this recharge.');
+              return;
+            }
+            const msg = result.speech || 'Updated mobile recharge details.';
+            setDisplayText(msg);
+            speakBotReply(msg);
+            return;
+          }
+        }
+
+        if (activeScreen === 'SendMoney') {
+          const isPayIntent = /\b(?:pay|confirm|proceed|yes|send now|transfer now)\b/i.test(cleanedText);
+          const transferInfo = extractTransferInfo(cleanedText) || {};
+          const result = await activeHandler({ ...transferInfo, isPayIntent, text: cleanedText });
+          if (result?.handled) {
+            const msg = result.speech || 'Updated transfer details.';
+            setDisplayText(msg);
+            speakBotReply(msg);
+            return;
+          }
+        }
+
+        if (activeScreen === 'ElectricityBill' || activeScreen === 'UtilityBill') {
           const isPayIntent = /\b(?:pay|confirm|proceed|yes|pay bill|pay now|savings account|recharge)\b/i.test(cleanedText);
           const info = extractUtilityBillInfo(cleanedText) || {};
           const result = await activeHandler({ ...info, isPayIntent, text: cleanedText });
@@ -1138,24 +1221,18 @@ export function VoiceProvider({ children, navigationRef }) {
           t.includes('bsnl')
         ) {
           if (!t.includes('card') && !t.includes('account')) {
+            const rechargeInfo = extractMobileRechargeInfo(cleanedText) || {};
             if (activeScreen !== 'MobileRecharge') {
-              const phoneMatch = cleanedText.match(/\b\d{10}\b/);
-              const amountMatch = cleanedText.match(/\b(?:rs\.?\s*|₹\s*)?(\d{2,4})\b/i);
-
-              let op = null;
-              if (t.includes('jio')) op = 'JIO';
-              else if (t.includes('airtel')) op = 'AIRTEL';
-              else if (t.includes('vi')) op = 'VI';
-              else if (t.includes('bsnl')) op = 'BSNL';
-
               if (navigationRef?.current?.isReady()) {
                 navigationRef.current.navigate('MobileRecharge', {
-                  prefilledPhone: phoneMatch ? phoneMatch[0] : undefined,
-                  prefilledOperator: op,
-                  prefilledAmount: amountMatch ? amountMatch[1] : undefined,
+                  prefilledPhone: rechargeInfo.prefilledPhone || undefined,
+                  prefilledOperator: rechargeInfo.prefilledOperator || undefined,
+                  prefilledAmount: rechargeInfo.prefilledAmount || undefined,
                 });
               }
-              const msg = 'Opening Mobile Recharge page...';
+              const msg = rechargeInfo.prefilledPhone
+                ? `Opening Mobile Recharge for ${rechargeInfo.prefilledPhone}...`
+                : 'Opening Mobile Recharge page...';
               setDisplayText(msg);
               speakBotReply(msg);
               return;
@@ -1385,8 +1462,8 @@ export function VoiceProvider({ children, navigationRef }) {
         : currentScreen;
 
       const notLoggedInMsg =
-        activeScreen === 'Login' || activeScreen === 'Front'
-          ? 'Please say your User ID, password, and captcha to log in, or say your 6-digit OTP code if prompted.'
+        activeScreen === 'Login' || activeScreen === 'Register' || activeScreen === 'Front'
+          ? 'Please say Login or Register, then tell me your name and 10-digit phone number.'
           : 'Please log in first to use Finny.';
       setDisplayText(notLoggedInMsg);
       speakBotReply(notLoggedInMsg);
@@ -1416,6 +1493,28 @@ export function VoiceProvider({ children, navigationRef }) {
         pdfUrl: pdfDownloadData ? `${BASE_URL}/api/transactions/download-statement?accountId=${pdfDownloadData.args.accountId}&token=${token || ''}&userId=${userId}` : null,
       };
       setMessages(prev => [...prev, botMsg]);
+
+      // Sync UI screen & form fields with what the agent is talking about or asking for
+      const uiAction = result?.state?.dialog_state?.ui_action;
+      const liveScreen = navigationRef?.current?.isReady()
+        ? (navigationRef.current.getCurrentRoute()?.name || currentScreen)
+        : currentScreen;
+
+      if (uiAction?.screen && liveScreen !== 'Chat' && navigationRef?.current?.isReady()) {
+        if (liveScreen !== uiAction.screen) {
+          navigationRef.current.navigate(uiAction.screen, uiAction.params || {});
+        } else {
+          navigationRef.current.setParams(uiAction.params || {});
+          const handler = screenHandlersRef.current?.[uiAction.screen];
+          if (typeof handler === 'function') {
+            await handler({
+              action: 'sync_from_agent',
+              ...(uiAction.params || {}),
+              reply: cleanReply,
+            }).catch(() => {});
+          }
+        }
+      }
 
       if (pendingData) {
         // We received a payment/auth request. Suspend listening, ask for PIN.

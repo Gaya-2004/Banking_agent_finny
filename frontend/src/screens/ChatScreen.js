@@ -154,6 +154,7 @@ const ChatScreen = ({ navigation: navProp }) => {
   }, [isListening]);
 
   const quickActions = useMemo(() => ([
+    { id: 'link_account', label: '🏦 Link Account', message: 'Link my bank account' },
     { id: 'balance', label: t('chat.quickActions.balance'), message: t('chat.quickMessages.balance') },
     { id: 'transactions', label: t('chat.quickActions.transactions'), message: t('chat.quickMessages.transactions') },
   ]), [t]);

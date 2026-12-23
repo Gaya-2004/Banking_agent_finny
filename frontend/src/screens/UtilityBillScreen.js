@@ -241,7 +241,9 @@ export default function UtilityBillScreen({ route }) {
         return { handled: true };
       }
 
-      const { supplier: spokenSupplier, consumerId: spokenId, isPayIntent } = data;
+      const spokenSupplier = data.supplier || data.prefilledSupplier;
+      const spokenId = data.consumerId || data.prefilledConsumerId;
+      const isPayIntent = data.isPayIntent;
 
       // Handle pay execution if on bill-preview screen and pay intent is spoken
       if (h.step === 'bill-preview' && (isPayIntent || (data.text || '').match(/\b(?:pay|confirm|proceed|yes|pay bill|pay now|savings account)\b/i))) {

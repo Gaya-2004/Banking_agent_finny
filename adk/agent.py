@@ -13,9 +13,11 @@ import traceback
 import json
 import asyncio
 import sys
+import re
 import subprocess
 import threading
 import time
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import atexit
 import logging
@@ -295,6 +297,144 @@ BANKING_TOOLS = [
                 "required": ["user_id", "account_internal_id"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_dummy_bank_account",
+            "description": (
+                "Create and link a simulated Finny Demo Bank account (₹50,000 initial demo balance) "
+                "for the authenticated customer and persist it to the database."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "account_type": {"type": "string", "description": "Account type: 'Savings' or 'Current'."},
+                    "allow_multiple": {
+                        "type": "boolean",
+                        "description": "Set true only when the customer explicitly asks to create an additional dummy account."
+                    }
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_linked_bank_accounts",
+            "description": "Get all linked dummy bank accounts (bank name, masked account number, IFSC, type, balance, status) for the authenticated customer.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."}
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_account_balance",
+            "description": "Fetch the real stored available balance for a specific account_id or all linked accounts.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "account_id": {"type": "string", "description": "Optional specific account ID; leave empty to check all linked accounts."}
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_dummy_beneficiary",
+            "description": "Add a simulated beneficiary recipient (name, optional dummy account number, bank name, IFSC) for the authenticated customer.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "name": {"type": "string", "description": "Beneficiary name."},
+                    "account_number": {"type": "string", "description": "Optional dummy account number (auto-generated if omitted)."},
+                    "bank_name": {"type": "string", "description": "Bank name, default Finny Demo Bank."},
+                    "ifsc_code": {"type": "string", "description": "Demo IFSC code, default FINY0001234."}
+                },
+                "required": ["user_id", "name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_beneficiaries",
+            "description": "List saved and seeded dummy beneficiaries (such as Mano, Rahul, Priya, Arjun) optionally filtered by search name.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "search": {"type": "string", "description": "Optional beneficiary name, account number, or UPI search filter."}
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "transfer_money",
+            "description": (
+                "Execute an atomic, idempotent simulated money transfer from one of the customer's linked dummy accounts "
+                "to a validated beneficiary. ONLY call this AFTER the customer has explicitly confirmed the transfer summary."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "from_account_id": {"type": "string", "description": "Source account ID or account type ('savings'/'current')."},
+                    "to_recipient": {"type": "string", "description": "Validated recipient name, beneficiary ID, UPI ID, or account number."},
+                    "amount": {"type": "number", "description": "Positive transfer amount in INR."},
+                    "idempotency_key": {"type": "string", "description": "Unique idempotency key to prevent duplicate transfers."},
+                    "description": {"type": "string", "description": "Optional transfer note."}
+                },
+                "required": ["user_id", "to_recipient", "amount"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_transaction_history",
+            "description": "Get recent persisted simulated transactions for the authenticated customer, optionally filtered by account_id or beneficiary_name.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "account_id": {"type": "string", "description": "Optional account ID filter."},
+                    "beneficiary_name": {"type": "string", "description": "Optional recipient name filter (e.g. 'Mano')."},
+                    "limit": {"type": "integer", "description": "Max transactions to return (default 10)."}
+                },
+                "required": ["user_id"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_transaction_status",
+            "description": "Check the status of a specific transaction ID or 'latest' for the most recent transaction.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer", "description": "Authenticated user ID."},
+                    "transaction_id": {"type": "string", "description": "Transaction ID, reference, or 'latest'."}
+                },
+                "required": ["user_id"]
+            }
+        }
     }
 ]
 
@@ -356,6 +496,14 @@ USER_SCOPED_TOOLS = frozenset({
     "download_statement",
     "get_pending_loan_applications",
     "approve_loan_application",
+    "create_dummy_bank_account",
+    "get_linked_bank_accounts",
+    "get_account_balance",
+    "add_dummy_beneficiary",
+    "get_beneficiaries",
+    "transfer_money",
+    "get_transaction_history",
+    "get_transaction_status",
 })
 
 
@@ -800,10 +948,43 @@ Users can apply for loans via the 'Loan' icon on the Home Screen. Standard docum
 - **Gold Loan:** Instant cash against gold ornaments. Interest: 9.5% - 12.0% p.a. Physical assessment of gold required at branch. No income proof needed!
 - **Business Loan:** Unsecured loans up to ₹50 Lakhs for growth. Interest: 12.0% - 16.0% p.a. Requires GST returns, audited financials.
 
-## UPI PIN Authorization
-When the user requests a money transfer (`transfer_funds`) or utility payment (`pay_utility_bill`):
+## Dummy Bank Account Linking, Beneficiaries & Simulated Transfers — STRICT RULES
+Finny operates in a simulated dummy banking environment persisted in the real backend database.
+NEVER tell a customer that you cannot link bank accounts through chat, and NEVER tell them to visit a physical bank branch for account linking or transfers.
+
+1. **Dummy Account Linking Flow**:
+   - When the user says "Link account", "Link my account", or "Link my bank account":
+     - Check existing linked accounts using `get_linked_bank_accounts`.
+     - If they have 0 linked accounts, respond: "Sure! Let's link a dummy bank account to your Finny profile. Would you like me to create a new dummy account for you?"
+     - Once they say "Yes" (or confirm), call `create_dummy_bank_account` (`account_type="Savings"` by default, or `"Current"` if requested).
+     - After `create_dummy_bank_account` returns `success: true`, clearly state the simulated account details and respond: "Your Finny Demo Bank account has been created and successfully linked. Your available balance is ₹50,000." (always using the real `availableBalance` from the tool response).
+     - If `ACCOUNT_ALREADY_LINKED` is returned (they already have an account), tell them their existing linked account(s) and ask if they explicitly want to create another dummy account (`allow_multiple=True`).
+
+2. **Dummy Money Transfer Flow (One Question At a Time)**:
+   - When the user asks to transfer/send money (e.g. "Send ₹100 to Mano", "Send money to Mano", "Send ₹100"):
+     - If amount is missing, ask ONLY for the transfer amount.
+     - If recipient is missing, ask ONLY for the recipient's name or account.
+     - Call `get_linked_bank_accounts` and `get_beneficiaries` to inspect the sender's accounts and validate the recipient:
+       - If 0 linked accounts exist: tell the customer they don't have a linked dummy account yet and offer to create one immediately ("Would you like me to create and link a new Finny Demo Bank dummy account with ₹50,000 balance?").
+       - If NO beneficiary matches the recipient: inform them clearly and ask if they'd like to add the beneficiary first (using `add_dummy_beneficiary`) or pick from the saved beneficiaries (`Mano`, `Rahul`, `Priya`, `Arjun`). Never invent a transfer!
+       - If MULTIPLE beneficiaries match ambiguously: list the matching candidates and ask the customer to pick one. Never guess!
+       - If the sender has MULTIPLE linked accounts and hasn't chosen one: list their linked accounts and ask "Which linked account would you like to use?"
+       - If the sender's available balance is less than the requested amount: reject immediately and state their real available balance.
+     - Before executing ANY transfer, summarize the exact transfer and ask for confirmation:
+       "You're transferring ₹<amount> to <recipient> from your <account>. Would you like to proceed?"
+     - ONLY after the customer explicitly confirms ("Yes", "Confirm", "Proceed"), call `transfer_money`.
+     - Wait for the backend `transfer_money` tool result. ONLY report success if `success: true`, and report the real `newBalance` from the response (e.g. "Your transfer of ₹100 to Mano was successful. Your remaining balance is ₹49,900."). If `duplicatePrevented: true`, inform the customer that the duplicate transfer was prevented cleanly.
+
+3. **Balance, Beneficiaries & Transaction History Queries**:
+   - "Check my account balance" / "How much money do I have?" / "Show my linked accounts" -> call `get_linked_bank_accounts` or `get_account_balance`.
+   - "What was my last transaction?" / "Show my recent transactions" / "How much did I transfer to Mano?" -> call `get_transaction_history` (with `beneficiary_name` when asked about a recipient).
+   - "Did my last transfer succeed?" -> call `get_transaction_status` with `transaction_id="latest"`.
+   - NEVER claim a transaction, deposit, or account creation succeeded unless the corresponding tool returned `success: true`.
+
+## UPI PIN Authorization (Legacy Direct Tool)
+When using the legacy `pay_utility_bill` or `transfer_funds` tool:
 1. First collect ALL required details conversationally (source account, destination, amount, biller, consumer ID as applicable).
-2. Confirm the details with the user in a summary (e.g. "Sending ₹500 from your Savings Account to mano@finny — shall I proceed?").
+2. Confirm the details with the user in a summary.
 3. Once the user confirms, call the tool. The frontend will intercept the tool call and prompt the user for their UPI PIN.
 4. NEVER call `transfer_funds` or `pay_utility_bill` without user confirmation.
 5. NEVER ask for or mention the UPI PIN — the frontend handles PIN entry securely.
@@ -823,6 +1004,7 @@ When the user requests a money transfer (`transfer_funds`) or utility payment (`
 # ---------------------------------------------------------------------------
 
 _histories: Dict[str, list] = {}
+_recent_transfer_idem: Dict[str, Dict[str, Any]] = {}
 
 
 def _history_key(user_id: int, session_id: str) -> str:
@@ -841,6 +1023,129 @@ LANGUAGE_NAMES = {
     "kn": "Kannada",
     "ko": "Korean",
 }
+
+
+def _infer_ui_action(
+    user_msg: str,
+    reply_text: str,
+    tool_called: Optional[str],
+    tool_args: Dict[str, Any],
+    history: list,
+) -> Optional[Dict[str, Any]]:
+    """
+    Infer which app screen and prefilled field values correspond to what Finny is
+    currently discussing, asking for, or executing so the UI stays in sync.
+    """
+    recent_texts = [str(m.get("content", "")) for m in (history[-6:] if history else [])]
+    combined = " ".join(recent_texts + [user_msg or "", reply_text or ""]).lower()
+    current_pair = f"{user_msg or ''} {reply_text or ''}".lower()
+
+    # 1. Explicit tool signals take priority
+    user_asks_accounts = bool(re.search(r"\b(?:balance|linked\s+account|dummy\s+account|link\s+(?:my\s+)?account|my\s+accounts)\b", (user_msg or "").lower()))
+    in_payment_or_recharge_flow = bool(re.search(r"\b(?:transfer|send|recharge|jio|airtel|vodafone|bsnl|electricity|water|gas|broadband|dth|bescom|tneb|mseb)\b", combined))
+
+    if tool_called in ("create_dummy_bank_account", "get_linked_bank_accounts", "get_account_balance", "get_accounts_by_user"):
+        # Stay on MobileRecharge / UtilityBill / SendMoney if account lookup is just fetching funding accounts for an ongoing flow
+        if tool_called == "create_dummy_bank_account" or user_asks_accounts or not in_payment_or_recharge_flow:
+            return {"screen": "Accounts", "params": {"refreshTimestamp": int(time.time() * 1000)}}
+
+    if tool_called in ("get_transaction_history", "get_transaction_status", "get_transactions_by_account"):
+        return {"screen": "Transactions", "params": {"refreshTimestamp": int(time.time() * 1000)}}
+
+    if tool_called == "download_statement":
+        return {"screen": "Statements", "params": {}}
+
+    if tool_called == "transfer_money":
+        if "successful" in (reply_text or "").lower() or "remaining balance" in (reply_text or "").lower():
+            return {"screen": "Accounts", "params": {"refreshTimestamp": int(time.time() * 1000)}}
+        return {
+            "screen": "SendMoney",
+            "params": {
+                "recipientName": tool_args.get("to_recipient", ""),
+                "amount": str(tool_args.get("amount", "") or ""),
+            },
+        }
+
+    # 2. Mobile Recharge detection (handles both explicit recharge phrasing and telecom operator + mobile number)
+    is_mobile_recharge = (
+        tool_called == "pay_utility_bill" and str(tool_args.get("biller_name", "")).upper() in ("JIO", "AIRTEL", "VI", "BSNL")
+    ) or bool(re.search(r"\b(?:recharge|jio|airtel|vodafone|bsnl|\bvi\b|recharge plan|data booster|talktime)\b", combined if re.search(r"\b(?:plan|which\s+account|pay\s+from|\d{2,4})\b", current_pair) else current_pair))
+
+    if is_mobile_recharge:
+        phone_match = re.search(r"\b([6-9]\d{9})\b", " ".join(recent_texts + [user_msg or "", reply_text or ""]))
+        if not phone_match:
+            compact = re.sub(r"(?<=\d)\s+(?=\d)", "", " ".join(recent_texts + [user_msg or "", reply_text or ""]))
+            phone_match = re.search(r"\b([6-9]\d{9})\b", compact)
+
+        op = None
+        if re.search(r"\bjio\b", combined):
+            op = "JIO"
+        elif re.search(r"\bairtel\b", combined):
+            op = "AIRTEL"
+        elif re.search(r"\b(?:vi|vodafone)\b", combined):
+            op = "VI"
+        elif re.search(r"\bbsnl\b", combined):
+            op = "BSNL"
+
+        user_lower = (user_msg or "").lower()
+        user_no_phone = re.sub(r"\b[6-9]\d{9}\b", " ", user_lower)
+        user_prices = re.findall(r"(?:₹|rs\.?\s*|plan\s*(?:of|for)?\s*|for\s+)(\d{2,4})\b|\b(19|61|65|98|121|151|197|239|299|349|359|397|479|666|719|999)\b", user_no_phone)
+        picked_price = None
+        if user_prices:
+            last_match = user_prices[-1]
+            picked_price = last_match[0] or last_match[1]
+        amt = tool_args.get("amount") or picked_price
+
+        params: Dict[str, Any] = {}
+        if phone_match:
+            params["prefilledPhone"] = phone_match.group(1)
+        if op:
+            params["prefilledOperator"] = op
+        if amt:
+            params["prefilledAmount"] = str(amt)
+        return {"screen": "MobileRecharge", "params": params}
+
+    # 3. Utility bill flows (Electricity, Water, Broadband, DTH, Gas)
+    utility_map = [
+        ("electricity", "ElectricityBill", ["BESCOM", "MSEB", "TNEB", "UPPCL", "TATA", "ADANI", "CESC", "PSPCL"]),
+        ("water", "UtilityBill", ["BWSSB", "DJB", "MCGM", "HMWS"]),
+        ("broadband", "UtilityBill", ["ACT", "AIRTEL_FIBER", "JIO_FIBER", "HATHWAY"]),
+        ("dth", "UtilityBill", ["TATA_PLAY", "DISH_TV", "AIRTEL_DTH", "SUN_DIRECT"]),
+        ("gas", "UtilityBill", ["IGL", "MGL", "ADANI_GAS", "HP_GAS"]),
+    ]
+    for bill_type, screen_name, codes in utility_map:
+        matched_code = next((c for c in codes if re.search(rf"\b{c.lower()}\b", current_pair)), None)
+        if matched_code or re.search(rf"\b{bill_type}\s+bill\b", current_pair):
+            cid_match = re.search(r"\b(\d{6,14})\b", f"{user_msg or ''} {reply_text or ''}")
+            params = {"billType": bill_type}
+            if matched_code:
+                params["prefilledSupplier"] = {"code": matched_code, "name": matched_code}
+            if cid_match:
+                params["prefilledConsumerId"] = cid_match.group(1)
+            return {"screen": screen_name, "params": params}
+
+    # 4. Money transfer conversational collection
+    if re.search(r"\b(?:transfer|send\s+(?:₹|rs|rupees|\d+|money)|which\s+linked\s+account|who\s+should\s+receive|recipient)\b", current_pair):
+        amt_match = re.search(r"(?:₹|rs\.?\s*)(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:rupees|rs|inr)\b", current_pair)
+        amt_val = (amt_match.group(1) or amt_match.group(2)) if amt_match else ""
+        rec_match = re.search(r"\bto\s+([a-zA-Z]{2,25})\b", f"{user_msg or ''} {reply_text or ''}")
+        rec_name = rec_match.group(1) if rec_match and rec_match.group(1).lower() not in ("your", "the", "proceed", "confirm", "transfer", "send") else ""
+        params = {}
+        if rec_name:
+            params["recipientName"] = rec_name.capitalize()
+        if amt_val:
+            params["amount"] = str(amt_val)
+        return {"screen": "SendMoney", "params": params}
+
+    # 5. Account linking / balance conversation
+    if re.search(r"\b(?:link\s+(?:a\s+|my\s+)?(?:dummy\s+|bank\s+)?account|linked\s+bank\s+account|dummy\s+bank\s+account)\b", current_pair):
+        return {"screen": "Accounts", "params": {"refreshTimestamp": int(time.time() * 1000)}}
+
+    # 6. Transaction history conversation
+    if re.search(r"\b(?:recent\s+transactions|last\s+transaction|transaction\s+history)\b", current_pair):
+        return {"screen": "Transactions", "params": {"refreshTimestamp": int(time.time() * 1000)}}
+
+    return None
 
 
 async def run_agent(
@@ -904,23 +1209,12 @@ async def run_agent(
             choice = response.choices[0]
             msg = choice.message
 
-            # Serialize to plain dict (GLM-5 requires dicts, not OpenAI objects)
-            assistant_dict: Dict[str, Any] = {
-                "role": "assistant",
-                "content": msg.content or "",
-            }
-            if msg.tool_calls:
-                assistant_dict["tool_calls"] = [
-                    {
-                        "id": tc.id,
-                        "type": "function",
-                        "function": {
-                            "name": tc.function.name,
-                            "arguments": tc.function.arguments,
-                        },
-                    }
-                    for tc in msg.tool_calls
-                ]
+            # Serialize to plain dict while preserving Gemini 3.x extra_content (thought_signature)
+            assistant_dict: Dict[str, Any] = msg.model_dump(exclude_none=True)
+            if "role" not in assistant_dict:
+                assistant_dict["role"] = "assistant"
+            if "content" not in assistant_dict:
+                assistant_dict["content"] = msg.content or ""
             messages.append(assistant_dict)
 
             if choice.finish_reason == "tool_calls" and msg.tool_calls:
@@ -1062,6 +1356,7 @@ async def run_agent(
                             f"FINNY_PENDING_AUTH::{encoded}"
                         )
 
+                        ui_action = _infer_ui_action(message, pending_reply, fn_name, tool_args, _histories[key])
                         # Persist assistant reply so session history is correct
                         _histories[key].append({"role": "assistant", "content": pending_reply})
 
@@ -1070,9 +1365,21 @@ async def run_agent(
                             tool_called=fn_name,
                             tool_args=tool_args,
                             tool_raw_result=None,
-                            dialog_state={"user_id": user_id, "pending_auth": True},
+                            dialog_state={"user_id": user_id, "pending_auth": True, "ui_action": ui_action},
                             speech_reply=None
                         )
+
+                    # Attach idempotency key for transfer_money across retries or rapid repeated commands
+                    if fn_name == "transfer_money" and not tool_args.get("idempotency_key"):
+                        rec_key = f"{user_id}:{session_id}:{str(tool_args.get('to_recipient', '')).strip().lower()}:{tool_args.get('amount', '')}"
+                        cached = _recent_transfer_idem.get(rec_key)
+                        now_ts = time.time()
+                        if cached and (now_ts - cached["ts"]) < 15.0:
+                            tool_args["idempotency_key"] = cached["key"]
+                        else:
+                            new_key = f"finny_idem_{hashlib.sha256(f'{rec_key}:{now_ts}'.encode()).hexdigest()[:16]}"
+                            _recent_transfer_idem[rec_key] = {"key": new_key, "ts": now_ts}
+                            tool_args["idempotency_key"] = new_key
 
                     # All other (non-payment) tools execute normally via MCP
                     tool_result = await call_mcp_tool(fn_name, tool_args)
@@ -1139,13 +1446,14 @@ async def run_agent(
 
         # Persist assistant reply to history
         _histories[key].append({"role": "assistant", "content": reply})
+        ui_action = _infer_ui_action(message, reply.strip(), tool_called, tool_args, _histories[key])
 
         return AgentResult(
             reply=reply.strip(),
             tool_called=tool_called,
             tool_args=tool_args,
             tool_raw_result=tool_raw_result,
-            dialog_state={"user_id": user_id},
+            dialog_state={"user_id": user_id, "ui_action": ui_action},
             speech_reply=speech_reply.strip() if speech_reply else None,
         )
 

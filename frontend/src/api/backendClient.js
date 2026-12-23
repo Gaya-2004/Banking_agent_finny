@@ -197,6 +197,7 @@ export async function applyForLoan(formDataPayload, files, userId = 1, token = n
   return response.json();
 }
 
+
 // Pay utility bill (Electricity)
 // Endpoint: POST /api/pay-bill
 export async function payUtilityBill({ accountId, billerName, consumerId, amount }, userId = 1, token = null) {
@@ -234,6 +235,7 @@ export async function payUtilityBill({ accountId, billerName, consumerId, amount
   return response.json();
 }
 
+
 // Fetch real-time utility bill detail
 // Endpoint: GET /api/bills/:billerName/:consumerId
 export async function fetchUtilityBill(billerName, consumerId, userId = 1, token = null) {
@@ -256,6 +258,7 @@ export async function fetchUtilityBill(billerName, consumerId, userId = 1, token
 
   return response.json();
 }
+
 
 // Send money via UPI ID — called by ChatScreen after PIN confirmation.
 // Endpoint: POST /api/send-money
@@ -289,6 +292,7 @@ export async function sendMoneyViaUPI({ fromAccountId, toUserPhoneOrName, amount
   return response.json();
 }
 
+
 // Pay utility/mobile bill — called by ChatScreen after PIN confirmation.
 // Endpoint: POST /api/pay-bill
 export async function payBillViaChat({ accountId, billerName, consumerId, amount }, userId = 1, token = null) {
@@ -321,6 +325,7 @@ export async function payBillViaChat({ accountId, billerName, consumerId, amount
   return response.json();
 }
 
+
 export async function verifyAppSignature(signatureHash) {
   const response = await fetch(new URL('/api/verify-signature', BASE_URL).toString(), {
     method: 'POST',
@@ -343,5 +348,115 @@ export async function verifyAppSignature(signatureHash) {
 
   return response.json();
 }
+
+function buildAuthHeaders(userId = 1, token = null, includeJson = false) {
+  const headers = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  else headers['x-demo-user'] = String(userId);
+  return headers;
+}
+
+async function handleApiResponse(response, fallbackMsg) {
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.error) {
+        const err = new Error(parsed.error);
+        err.code = parsed.code;
+        err.status = response.status;
+        err.data = parsed;
+        throw err;
+      }
+    } catch (e) {
+      if (e.status || (e.message && !e.message.startsWith('Unexpected token'))) throw e;
+    }
+    throw new Error(`${fallbackMsg} (${response.status}): ${text || 'Request failed'}`);
+  }
+  return response.json();
+}
+
+export async function createDummyBankAccount(
+  { accountType = 'Savings', allowMultiple = false, initialBalance = 50000 } = {},
+  userId = 1,
+  token = null
+) {
+  const response = await fetch(new URL('/api/accounts/dummy/create', BASE_URL).toString(), {
+    method: 'POST',
+    headers: buildAuthHeaders(userId, token, true),
+    body: JSON.stringify({ accountType, allowMultiple, initialBalance }),
+  });
+  return handleApiResponse(response, 'Create dummy account error');
+}
+
+export async function getLinkedBankAccounts(userId = 1, token = null) {
+  const response = await fetch(new URL('/api/accounts/linked', BASE_URL).toString(), {
+    headers: buildAuthHeaders(userId, token),
+  });
+  return handleApiResponse(response, 'Linked accounts error');
+}
+
+export async function getBeneficiariesList(userId = 1, token = null, search = '') {
+  const url = new URL('/api/beneficiaries', BASE_URL);
+  if (search) url.search = new URLSearchParams({ search }).toString();
+  const response = await fetch(url.toString(), {
+    headers: buildAuthHeaders(userId, token),
+  });
+  return handleApiResponse(response, 'Beneficiaries error');
+}
+
+export async function addDummyBeneficiary(
+  { name, accountNumber = '', bankName = 'Finny Demo Bank', ifscCode = 'FINY0001234' },
+  userId = 1,
+  token = null
+) {
+  const response = await fetch(new URL('/api/beneficiaries', BASE_URL).toString(), {
+    method: 'POST',
+    headers: buildAuthHeaders(userId, token, true),
+    body: JSON.stringify({ name, accountNumber, bankName, ifscCode }),
+  });
+  return handleApiResponse(response, 'Add beneficiary error');
+}
+
+export async function executeDummyTransfer(
+  { fromAccountId, toRecipient, toBeneficiaryId, amount, idempotencyKey, description },
+  userId = 1,
+  token = null
+) {
+  const headers = buildAuthHeaders(userId, token, true);
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  const response = await fetch(new URL('/api/transfers', BASE_URL).toString(), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      fromAccountId,
+      toRecipient,
+      toBeneficiaryId,
+      amount,
+      idempotencyKey,
+      description,
+      requireAccountSelectionWhenMultiple: true,
+    }),
+  });
+  return handleApiResponse(response, 'Transfer error');
+}
+
+export async function getAllCustomerTransactions(
+  { accountId = '', beneficiaryName = '', limit = 25 } = {},
+  userId = 1,
+  token = null
+) {
+  const url = new URL('/api/transactions', BASE_URL);
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (accountId) params.set('accountId', String(accountId));
+  if (beneficiaryName) params.set('beneficiaryName', String(beneficiaryName));
+  url.search = params.toString();
+  const response = await fetch(url.toString(), {
+    headers: buildAuthHeaders(userId, token),
+  });
+  return handleApiResponse(response, 'Transactions error');
+}
+
 
 

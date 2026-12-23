@@ -1,5 +1,5 @@
 // Finny Banking - Send Money Screen (GPay-style)
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import ScreenBackground from '../components/ScreenBackground';
 import { colors, gradients, shadows, spacing, borderRadius } from '../theme/colors';
 import { useUser } from '../context/UserContext';
+import { useVoice } from '../context/VoiceContext';
 import useScreenNarration from '../hooks/useScreenNarration';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
@@ -36,6 +37,8 @@ const BASE_URL = (ENV_BACKEND_URL || DEFAULT_LOCAL_URL).replace(/\/+$/, '');
 
 export default function SendMoneyScreen({ navigation, route }) {
   const { userId, token, refreshUserProfile } = useUser();
+  const { registerScreenHandler, unregisterScreenHandler } = useVoice();
+  const sendHandlerRef = useRef(null);
   const [accounts, setAccounts] = useState([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [selectedAccount, setSelectedAccount] = useState(null);
@@ -68,7 +71,65 @@ export default function SendMoneyScreen({ navigation, route }) {
     if (route.params?.recipientPhone) {
       setRecipientPhone(route.params.recipientPhone);
     }
+    if (route.params?.amount) {
+      setAmount(String(route.params.amount));
+    }
   }, [route.params]);
+
+  useEffect(() => {
+    sendHandlerRef.current = {
+      setRecipientName,
+      setAmount,
+      recipientName,
+      amount,
+      selectedAccount,
+      setShowPinModal,
+      setPinDigits,
+      setPinError,
+    };
+  });
+
+  useEffect(() => {
+    if (!registerScreenHandler) return;
+    const handler = async (data) => {
+      const h = sendHandlerRef.current;
+      if (!h) return { handled: false };
+
+      let updated = false;
+      if (data.recipientName) {
+        h.setRecipientName(String(data.recipientName));
+        updated = true;
+      }
+      if (data.amount && Number(data.amount) > 0) {
+        h.setAmount(String(data.amount));
+        updated = true;
+      }
+      if (data.action === 'sync_from_agent') {
+        return { handled: true };
+      }
+      if (data.isPayIntent && (data.recipientName || h.recipientName) && Number(data.amount || h.amount) > 0) {
+        h.setPinDigits('');
+        h.setPinError('');
+        h.setShowPinModal(true);
+        return { handled: true, speech: 'Please enter your UPI PIN to authorize the transfer.' };
+      }
+      if (updated) {
+        const who = data.recipientName || h.recipientName;
+        const amt = data.amount || h.amount;
+        return {
+          handled: true,
+          speech: who && Number(amt) > 0
+            ? `Entered ₹${amt} to ${who}. Say confirm or tap Send to proceed.`
+            : who
+            ? `Entered recipient ${who}. How much would you like to send?`
+            : `Entered amount ₹${amt}. Who would you like to send it to?`,
+        };
+      }
+      return { handled: false };
+    };
+    registerScreenHandler('SendMoney', handler);
+    return () => unregisterScreenHandler?.('SendMoney');
+  }, [registerScreenHandler, unregisterScreenHandler]);
 
   // Voice Navigation
   useScreenNarration("To send money, just type the recipient's details, enter the amount in the center, choose your funding account, and securely enter your UPI PIN.");
@@ -98,6 +159,13 @@ export default function SendMoneyScreen({ navigation, route }) {
   useEffect(() => {
     fetchAccounts();
   }, [fetchAccounts, userId]);
+
+  useEffect(() => {
+    const unsubscribe = navigation?.addListener?.('focus', () => {
+      fetchAccounts();
+    });
+    return unsubscribe;
+  }, [navigation, fetchAccounts]);
 
   // Handle virtual numerical keyboard clicks for GPay central amount
   const handleKeyboardPress = (val) => {

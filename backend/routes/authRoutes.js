@@ -13,7 +13,11 @@ const {
   sendForgotPasswordOTP,
   verifyForgotPasswordOTP,
   verifyForgotPasswordOTPAndReset,
-  verifySignature
+  verifySignature,
+  initiateVoiceLogin,
+  verifyVoiceLogin,
+  initiateVoiceRegister,
+  verifyVoiceRegister
 } = require("../controllers/authController");
 
 const {
@@ -28,7 +32,11 @@ const {
   validateSendForgotPasswordOTP,
   validateVerifyForgotPasswordOTP,
   validateVerifyForgotPasswordOTPAndReset,
-  validateAppSignature
+  validateAppSignature,
+  validateVoiceLoginInitiate,
+  validateVoiceLoginVerify,
+  validateVoiceRegisterInitiate,
+  validateVoiceRegisterVerify
 } = require("../middleware/authMiddleware");
 
 const authRouter = Router();
@@ -51,6 +59,23 @@ const otpVerifyLimiter = rateLimit({
   legacyHeaders: false
 });
 
+const voiceOtpSendLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 10,
+  skipFailedRequests: true,
+  message: { error: "Too many OTP requests. Please wait a few minutes before trying again." },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+const voiceOtpVerifyLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 10,
+  message: { error: "Too many OTP verification attempts. Please try again in a few minutes." },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 authRouter.post("/login", validateLogin, login);
 authRouter.post("/login/send-otp", otpSendLimiter, validateSendOTP, sendOTP);
 authRouter.post("/login/verify-otp", otpVerifyLimiter, validateVerifyOTP, verifyOTP);
@@ -63,6 +88,11 @@ authRouter.post("/forgot-password/verify-and-reset", otpVerifyLimiter, validateV
 
 authRouter.post("/register/send-otp", otpSendLimiter, validateSendRegisterOTP, sendRegisterOTP);
 authRouter.post("/register/verify-otp", otpVerifyLimiter, validateVerifyRegisterOTP, verifyRegisterOTP);
+
+authRouter.post("/voice-login/initiate", voiceOtpSendLimiter, validateVoiceLoginInitiate, initiateVoiceLogin);
+authRouter.post("/voice-login/verify", voiceOtpVerifyLimiter, validateVoiceLoginVerify, verifyVoiceLogin);
+authRouter.post("/voice-register/initiate", voiceOtpSendLimiter, validateVoiceRegisterInitiate, initiateVoiceRegister);
+authRouter.post("/voice-register/verify", voiceOtpVerifyLimiter, validateVoiceRegisterVerify, verifyVoiceRegister);
 
 authRouter.post("/logout", authenticateJWT, logout);
 authRouter.post("/verify-signature", validateAppSignature, verifySignature);

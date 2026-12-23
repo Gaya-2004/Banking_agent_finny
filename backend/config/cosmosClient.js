@@ -140,26 +140,42 @@ function mapToUser(raw) {
 
 function mapToAccount(raw) {
   const rawAccountNumber = raw.accountNumber || raw.account_number;
-  const decryptedUnmasked = decryptField(rawAccountNumber) || rawAccountNumber;
+  const decryptedUnmasked = decryptField(rawAccountNumber) || rawAccountNumber || "";
   let displayAccountNumber = decryptedUnmasked;
 
-  // Mask the last 3 characters with 'XXX' for display purposes
-  if (displayAccountNumber && displayAccountNumber.length > 3) {
-    displayAccountNumber = displayAccountNumber.slice(0, -3) + 'XXX';
+  // Mask all but last 4 digits when longer than 4 chars
+  if (displayAccountNumber && displayAccountNumber.length > 4) {
+    displayAccountNumber = "X".repeat(displayAccountNumber.length - 4) + displayAccountNumber.slice(-4);
   }
+
+  const availBalance = Number(
+    raw.balance?.available ?? raw.availableBalance ?? raw.account_balance ?? raw.balance ?? 0
+  );
+  const acctType = raw.accountType || raw.account_type || "savings";
+  const acctStatus = raw.accountStatus || raw.status || "Active";
 
   return {
     id: raw.id,
     accountId: raw.accountId || raw.account_id || raw.id,
+    customerId: String(raw.customerId || raw.userId || raw.user_id || ""),
     account_number: displayAccountNumber,
     fullAccountNumber: decryptedUnmasked,
-    account_name: raw.account_name,
+    account_name: raw.account_name || `${raw.bankName || "Finny Demo Bank"} ${acctType}`,
+    accountHolderName: raw.accountHolderName || "",
+    bankName: raw.bankName || "Finny Demo Bank",
+    ifscCode: raw.ifscCode || "FINY0001234",
     user_id: Number(raw.userId || raw.user_id),
-    account_type: raw.accountType || raw.account_type || "savings",
+    account_type: acctType,
+    accountType: acctType,
     currency: raw.balance?.currency || raw.currency || "INR",
-    balance: Number(raw.balance?.available || raw.account_balance || raw.balance || 0),
+    balance: availBalance,
+    availableBalance: availBalance,
     created_at: raw.createdAt || raw.created_at || "",
-    status: raw.status || "Active",
+    createdAt: raw.createdAt || raw.created_at || "",
+    updatedAt: raw.updatedAt || raw.createdAt || raw.created_at || "",
+    status: acctStatus,
+    accountStatus: acctStatus,
+    isSimulated: raw.isSimulated !== undefined ? Boolean(raw.isSimulated) : true,
   };
 }
 
@@ -259,7 +275,7 @@ async function getUserHistory(userId) {
 
 async function getAccountByIdForUser(userId, accountId) {
   const querySpec = {
-    query: `SELECT * FROM c WHERE (c.id = @aid OR c.accountNumber = @aid OR c.account_number = @aid) AND (c.userId = @uidStr OR c.user_id = @uid OR c.user_id = @uidStr)`,
+    query: `SELECT * FROM c WHERE (c.id = @aid OR c.accountId = @aid OR c.accountNumber = @aid OR c.account_number = @aid) AND (c.userId = @uidStr OR c.user_id = @uid OR c.user_id = @uidStr)`,
     parameters: [
       { name: "@aid", value: accountId },
       { name: "@uid", value: userId },
@@ -298,13 +314,24 @@ async function getTransactionsForAccount(userId, accountIds, limit) {
 
       return {
         id: raw.id,
+        transactionId: raw.transactionId || raw.id,
+        customerId: String(raw.customerId || raw.userId || raw.user_id || ""),
         accountId: raw.accountId || raw.account_id,
+        senderAccountId: raw.senderAccountId || raw.accountId || raw.account_id,
+        receiverAccountId: raw.receiverAccountId || "",
+        receiverName: raw.receiverName || "",
         type: raw.type,
-        amount: Number(raw.amount),
+        transactionType: raw.transactionType || (raw.type === "credit" ? "Money Received" : "Money Transfer"),
+        amount: Math.abs(Number(raw.amount)),
         currency: raw.currency || "INR",
-        description: description,
+        transactionStatus: raw.transactionStatus || raw.status || "Successful",
+        status: raw.transactionStatus || raw.status || "Successful",
+        transactionReference: raw.transactionReference || raw.id,
+        description: raw.description || description,
         timestamp: raw.timestamp || raw.createdAt,
-        category: raw.category || raw.merchant?.category || "Other"
+        createdAt: raw.createdAt || raw.timestamp,
+        category: raw.category || raw.merchant?.category || "Other",
+        isSimulated: raw.isSimulated !== undefined ? Boolean(raw.isSimulated) : true
       };
     });
   } catch (e) {
@@ -1424,6 +1451,65 @@ async function sendMoneyToUser(params) {
   };
 }
 
+/**
+ * Normalize an Indian/standard phone number string into a canonical 10-digit string
+ * (strips formatting, optional +91 / 91 / leading 0 country prefixes).
+ */
+function normalizePhoneNumber(phone) {
+  const digits = String(phone || "").replace(/[^0-9]/g, "");
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  if (digits.length > 10) return digits.slice(-10);
+  return digits;
+}
+
+/**
+ * Build deduplicated encrypted & plaintext phone format variants for deterministic Cosmos SQL lookup.
+ */
+function getPhoneLookupVariants(phone) {
+  const digits = normalizePhoneNumber(phone);
+  if (!digits || digits.length < 8) return [];
+  const rawVariants = [digits, `+91${digits}`, `91${digits}`, `0${digits}`];
+  const uniqueVariants = new Set();
+  for (const variant of rawVariants) {
+    uniqueVariants.add(encryptField(variant));
+    uniqueVariants.add(variant);
+  }
+  return Array.from(uniqueVariants);
+}
+
+/**
+ * Lookup an enriched user in Cosmos DB by normalized phone number (uses indexed equality predicates).
+ */
+async function findUserByPhoneInCosmos(phone) {
+  const variants = getPhoneLookupVariants(phone);
+  if (variants.length === 0) return undefined;
+
+  const parameters = variants.map((v, idx) => ({ name: `@v${idx}`, value: v }));
+  const personalClauses = parameters.map((p) => `c.personal.phone = ${p.name}`).join(" OR ");
+  const normalizedClauses = parameters.map((p) => `c.personal.normalizedPhone = ${p.name}`).join(" OR ");
+  const legacyClauses = parameters.map((p) => `c.phone = ${p.name}`).join(" OR ");
+
+  const querySpec = {
+    query: `SELECT TOP 1 * FROM c WHERE ${personalClauses} OR ${normalizedClauses} OR ${legacyClauses}`,
+    parameters
+  };
+
+  const { resources } = await getUsersContainer().items.query(querySpec).fetchAll();
+  if (!resources || resources.length === 0) {
+    return undefined;
+  }
+
+  const mapped = mapToUser(resources[0]);
+  return await enrichUserWithLoansAndBalance(mapped, mapped.user_id);
+}
+
+async function checkPhoneRegisteredInDb(phone) {
+  const user = await findUserByPhoneInCosmos(phone);
+  return Boolean(user);
+}
+
 async function findUserByIdOrPhone(identifier) {
   const numId = Number(identifier);
   if (!isNaN(numId)) {
@@ -1431,16 +1517,9 @@ async function findUserByIdOrPhone(identifier) {
     if (user) return await enrichUserWithLoansAndBalance(user, numId);
   }
 
-  const cleanPhone = identifier.replace(/[^0-9]/g, "");
+  const cleanPhone = normalizePhoneNumber(identifier);
   if (cleanPhone.length >= 8) {
-    const allUsers = await getAllUsers();
-    const matched = allUsers.find(u => {
-      const userPhone = (u.phone || "").replace(/[^0-9]/g, "");
-      return userPhone === cleanPhone || userPhone.endsWith(cleanPhone) || cleanPhone.endsWith(userPhone);
-    });
-    if (matched) {
-      return await enrichUserWithLoansAndBalance(matched, matched.user_id);
-    }
+    return await findUserByPhoneInCosmos(cleanPhone);
   }
   return undefined;
 }
@@ -1527,7 +1606,10 @@ async function checkEmailRegistered(email) {
   return await checkEmailRegisteredInDb(email);
 }
 
-async function createNewUserInCosmos(name, email, password) {
+/**
+ * Allocate the next unused sequential numeric userId across users and accounts containers.
+ */
+async function allocateNextUserId() {
   let targetId = 50002;
   try {
     const { resources } = await getUsersContainer().items.query({
@@ -1569,27 +1651,30 @@ async function createNewUserInCosmos(name, email, password) {
     break;
   }
 
-  const nameParts = name.trim().split(/\s+/);
-  const firstName = nameParts[0];
-  const lastName = nameParts.slice(1).join(" ") || "";
+  return targetId;
+}
 
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  const rawUserDoc = {
+/**
+ * Shared builder for default Cosmos user document blocks.
+ */
+function buildUserDocument({ targetId, firstName, lastName, emailEncrypted, phoneEncrypted, normalizedPhoneEncrypted, phoneVerified, passwordHash, voiceAuthEnabled, profileStatus }) {
+  const now = new Date().toISOString();
+  return {
     id: `user_${targetId}`,
     userId: targetId.toString(),
     user_id: targetId,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
     financialProfile: {
       annualIncome: 0,
       riskProfile: ""
     },
     personal: {
-      firstName: firstName,
-      lastName: lastName,
-      email: encryptField(email.toLowerCase().trim()),
-      phone: encryptField("")
+      firstName,
+      lastName,
+      email: emailEncrypted,
+      phone: phoneEncrypted,
+      normalizedPhone: normalizedPhoneEncrypted,
+      phoneVerified: Boolean(phoneVerified)
     },
     address: {
       city: "",
@@ -1597,9 +1682,12 @@ async function createNewUserInCosmos(name, email, password) {
       fullAddress: null
     },
     auth: {
-      passwordHash: hashedPassword,
+      passwordHash,
       biometricEnabled: false,
-      faceIdEnabled: false
+      faceIdEnabled: false,
+      voiceAuthEnabled: Boolean(voiceAuthEnabled),
+      phoneVerified: Boolean(phoneVerified),
+      verifiedAt: phoneVerified ? now : null
     },
     employment: {
       occupation: null,
@@ -1630,15 +1718,77 @@ async function createNewUserInCosmos(name, email, password) {
       currency: "INR",
       language: "en"
     },
-    profileStatus: "incomplete",
-    updatedAt: new Date().toISOString()
+    profileStatus,
+    updatedAt: now
   };
+}
+
+async function createNewUserInCosmos(name, email, password) {
+  const targetId = await allocateNextUserId();
+  const nameParts = name.trim().split(/\s+/);
+  const firstName = nameParts[0];
+  const lastName = nameParts.slice(1).join(" ") || "";
+
+  const salt = await bcrypt.genSalt(10);
+  const hashedPassword = await bcrypt.hash(password, salt);
+
+  const rawUserDoc = buildUserDocument({
+    targetId,
+    firstName,
+    lastName,
+    emailEncrypted: encryptField(email.toLowerCase().trim()),
+    phoneEncrypted: encryptField(""),
+    normalizedPhoneEncrypted: encryptField(""),
+    phoneVerified: false,
+    passwordHash: hashedPassword,
+    voiceAuthEnabled: false,
+    profileStatus: "incomplete"
+  });
 
   await getUsersContainer().items.create(rawUserDoc);
 
   // Note: Automatic creation of Primary Savings Account on user registration has been disabled.
   // Newly registered users will start with 0 accounts and can open one manually using the /accounts/open endpoint.
 
+  return targetId;
+}
+
+/**
+ * Create a new OTP-verified customer in Cosmos DB using normalized encrypted phone number.
+ */
+async function createVoiceUserInCosmos({ name, phone }) {
+  const normalizedPhone = normalizePhoneNumber(phone);
+  if (!/^[0-9]{10}$/.test(normalizedPhone)) {
+    throw new Error("Invalid 10-digit phone number");
+  }
+
+  const existing = await findUserByPhoneInCosmos(normalizedPhone);
+  if (existing) {
+    const err = new Error("Phone number is already registered");
+    err.code = "PHONE_ALREADY_EXISTS";
+    throw err;
+  }
+
+  const targetId = await allocateNextUserId();
+  const nameParts = String(name || "").trim().split(/\s+/);
+  const firstName = nameParts[0] || "Customer";
+  const lastName = nameParts.slice(1).join(" ") || "";
+  const encryptedPhone = encryptField(normalizedPhone);
+
+  const rawUserDoc = buildUserDocument({
+    targetId,
+    firstName,
+    lastName,
+    emailEncrypted: encryptField(""),
+    phoneEncrypted: encryptedPhone,
+    normalizedPhoneEncrypted: encryptedPhone,
+    phoneVerified: true,
+    passwordHash: null,
+    voiceAuthEnabled: true,
+    profileStatus: "voice_verified"
+  });
+
+  await getUsersContainer().items.create(rawUserDoc);
   return targetId;
 }
 
@@ -2100,5 +2250,9 @@ module.exports = {
   getLoanApplicationById,
   updateLoanApplicationStatus,
   encryptField,
-  decryptField
+  decryptField,
+  normalizePhoneNumber,
+  findUserByPhoneInCosmos,
+  checkPhoneRegisteredInDb,
+  createVoiceUserInCosmos
 };

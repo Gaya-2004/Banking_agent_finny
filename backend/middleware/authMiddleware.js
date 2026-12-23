@@ -669,11 +669,13 @@ function validateCardPrimary(req, res, next) {
 }
 
 function validateTransactionQuery(req, res, next) {
-  const { accountId, limit } = req.query;
-  if (!accountId || typeof accountId !== "string" || !accountId.trim()) {
-    return res.status(400).json({ error: "accountId query parameter is required" });
+  const { accountId, beneficiaryName, limit } = req.query;
+  if (accountId !== undefined && typeof accountId === "string" && accountId.trim()) {
+    req.query.accountId = sanitizeString(accountId);
   }
-  req.query.accountId = sanitizeString(accountId);
+  if (beneficiaryName !== undefined && typeof beneficiaryName === "string" && beneficiaryName.trim()) {
+    req.query.beneficiaryName = sanitizeString(beneficiaryName);
+  }
   if (limit !== undefined) {
     const l = Number(limit);
     if (isNaN(l) || l <= 0) {
@@ -729,7 +731,7 @@ function validateUserIdParam(req, res, next) {
 }
 
 function validateAccountIdParam(req, res, next) {
-  const { id } = req.params;
+  const id = req.params.accountId || req.params.id;
   if (!id || typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)) {
     return res.status(400).json({ error: "Invalid account ID format." });
   }
@@ -743,6 +745,127 @@ function validateUtilityBillParams(req, res, next) {
   }
   if (!consumerId || typeof consumerId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(consumerId)) {
     return res.status(400).json({ error: "Invalid consumer ID format." });
+  }
+  next();
+}
+
+function normalizeAndValidateTenDigitPhone(phone) {
+  if (typeof phone !== "string" && typeof phone !== "number") return null;
+  if (!validatePhone(String(phone))) return null;
+  let digits = String(phone).replace(/[^0-9]/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (!/^[0-9]{10}$/.test(digits)) return null;
+  if (/^([0-9])\1{9}$/.test(digits)) return null;
+  return digits;
+}
+
+function validateVoiceInitiatePayload(req, res, next) {
+  const { name, phone } = req.body;
+  if (!name || typeof name !== "string") {
+    return res.status(400).json({ error: "Customer name is required." });
+  }
+  const cleanName = sanitizeString(name).replace(/\s+/g, " ").trim();
+  if (cleanName.length < 2 || cleanName.length > 80 || !/[a-zA-Z]/.test(cleanName)) {
+    return res.status(400).json({ error: "Please provide a valid customer name (at least 2 letters)." });
+  }
+  const normalizedPhone = normalizeAndValidateTenDigitPhone(phone);
+  if (!normalizedPhone) {
+    return res.status(400).json({ error: "Please provide a valid 10-digit phone number." });
+  }
+  req.body.name = cleanName;
+  req.body.phone = normalizedPhone;
+  next();
+}
+
+const validateVoiceLoginInitiate = validateVoiceInitiatePayload;
+const validateVoiceRegisterInitiate = validateVoiceInitiatePayload;
+
+function validateVoiceLoginVerify(req, res, next) {
+  return validateVerifyOTP(req, res, next);
+}
+
+function validateVoiceRegisterVerify(req, res, next) {
+  const { phone, otp } = req.body;
+  const normalizedPhone = normalizeAndValidateTenDigitPhone(phone);
+  if (!normalizedPhone) {
+    return res.status(400).json({ error: "Please provide a valid 10-digit phone number." });
+  }
+  if (!otp || !validateOtp(otp)) {
+    return res.status(400).json({ error: "Incorrect or invalid OTP format. Must be a 6-digit code." });
+  }
+  req.body.phone = normalizedPhone;
+  req.body.otp = String(otp).trim();
+  next();
+}
+
+function validateCreateDummyAccount(req, res, next) {
+  const { accountType, initialBalance, bankName } = req.body || {};
+  if (accountType !== undefined && typeof accountType !== "string") {
+    return res.status(400).json({ error: "accountType must be Savings or Current." });
+  }
+  if (accountType) {
+    const clean = sanitizeString(accountType);
+    if (!/^(savings|current)$/i.test(clean)) {
+      return res.status(400).json({ error: "accountType must be Savings or Current." });
+    }
+    req.body.accountType = clean;
+  }
+  if (initialBalance !== undefined) {
+    const b = Number(initialBalance);
+    if (isNaN(b) || b < 0 || b > 10000000) {
+      return res.status(400).json({ error: "initialBalance must be between 0 and 1,00,00,000." });
+    }
+    req.body.initialBalance = b;
+  }
+  if (bankName !== undefined) {
+    req.body.bankName = sanitizeString(String(bankName));
+  }
+  next();
+}
+
+function validateAddBeneficiary(req, res, next) {
+  const { name, accountNumber, bankName, ifscCode } = req.body || {};
+  if (!name || typeof name !== "string" || sanitizeString(name).length < 2) {
+    return res.status(400).json({ error: "Beneficiary name is required (at least 2 characters)." });
+  }
+  req.body.name = sanitizeString(name);
+  if (accountNumber !== undefined && String(accountNumber).trim()) {
+    const cleanNum = String(accountNumber).replace(/[^0-9]/g, "");
+    if (cleanNum.length < 8 || cleanNum.length > 18) {
+      return res.status(400).json({ error: "Account number must contain 8 to 18 digits." });
+    }
+    req.body.accountNumber = cleanNum;
+  }
+  if (bankName !== undefined) req.body.bankName = sanitizeString(String(bankName));
+  if (ifscCode !== undefined) req.body.ifscCode = sanitizeString(String(ifscCode)).toUpperCase();
+  next();
+}
+
+function validateDummyTransfer(req, res, next) {
+  const body = req.body || {};
+  const recipient = body.toRecipient || body.recipient || body.toUserPhoneOrName || body.toBeneficiaryId;
+  if (!recipient || typeof recipient !== "string" || !recipient.trim()) {
+    return res.status(400).json({ error: "Recipient or beneficiary is required." });
+  }
+  const amt = Number(body.amount);
+  if (!isFinite(amt) || amt <= 0) {
+    return res.status(400).json({ error: "Transfer amount must be greater than zero." });
+  }
+  req.body.amount = amt;
+  if (body.fromAccountId !== undefined) {
+    req.body.fromAccountId = sanitizeString(String(body.fromAccountId));
+  }
+  if (body.description !== undefined) {
+    req.body.description = sanitizeString(String(body.description));
+  }
+  next();
+}
+
+function validateTransactionIdParam(req, res, next) {
+  const { transactionId } = req.params;
+  if (!transactionId || typeof transactionId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(transactionId)) {
+    return res.status(400).json({ error: "Invalid transaction ID format." });
   }
   next();
 }
@@ -792,5 +915,13 @@ module.exports = {
   validateAppSignature,
   validateUserIdParam,
   validateAccountIdParam,
-  validateUtilityBillParams
+  validateUtilityBillParams,
+  validateVoiceLoginInitiate,
+  validateVoiceLoginVerify,
+  validateVoiceRegisterInitiate,
+  validateVoiceRegisterVerify,
+  validateCreateDummyAccount,
+  validateAddBeneficiary,
+  validateDummyTransfer,
+  validateTransactionIdParam
 };

@@ -167,8 +167,13 @@ export function pickNativeVoice(locale, voices = nativeVoices) {
 
 // ── Stand-alone speaking (screens that do not go through VoiceContext) ──────────────────
 let lastWebUtterance = null; // a garbage-collected utterance never fires onend
+let webSpeakSafetyTimer = null;
 
 export function stopSpeaking() {
+  if (webSpeakSafetyTimer) {
+    clearTimeout(webSpeakSafetyTimer);
+    webSpeakSafetyTimer = null;
+  }
   try {
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
@@ -182,6 +187,10 @@ export function stopSpeaking() {
 export function speakOnce(text, { locale = 'en-IN', rate, pitch, onDone } = {}) {
   let finished = false;
   const finish = () => {
+    if (webSpeakSafetyTimer) {
+      clearTimeout(webSpeakSafetyTimer);
+      webSpeakSafetyTimer = null;
+    }
     if (finished) return;
     finished = true;
     if (typeof onDone === 'function') onDone();
@@ -197,6 +206,10 @@ export function speakOnce(text, { locale = 'en-IN', rate, pitch, onDone } = {}) 
         finish();
         return;
       }
+      if (webSpeakSafetyTimer) {
+        clearTimeout(webSpeakSafetyTimer);
+        webSpeakSafetyTimer = null;
+      }
       synth.cancel();
       let spoken = false;
       const say = () => {
@@ -211,6 +224,9 @@ export function speakOnce(text, { locale = 'en-IN', rate, pitch, onDone } = {}) 
         u.onend = finish;
         u.onerror = finish;
         lastWebUtterance = u;
+        // Guard against Chromium blocking un-gestured TTS without firing onend/onerror
+        const safetyMs = Math.min(Math.max(text.length * 90, 2500), 10000);
+        webSpeakSafetyTimer = setTimeout(finish, safetyMs);
         synth.speak(u);
       };
       if (synth.getVoices().length > 0 || typeof synth.addEventListener !== 'function') {

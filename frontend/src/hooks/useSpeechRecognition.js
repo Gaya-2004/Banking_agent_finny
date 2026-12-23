@@ -65,6 +65,11 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
   const [error, setError] = useState(null);
   const [isSupported, setIsSupported] = useState(true);
 
+  const silenceDebounceMs =
+    typeof options.silenceDebounceMs === 'number' && options.silenceDebounceMs >= 200
+      ? options.silenceDebounceMs
+      : SILENCE_DEBOUNCE_MS;
+
   const onTranscriptCompleteRef = useRef(onTranscriptComplete);
   const isSpeakingRef = useRef(options.isSpeaking);
   useEffect(() => { isSpeakingRef.current = options.isSpeaking; });
@@ -152,7 +157,8 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
   // Never called from pauseListening.
   const flushAndSend = () => {
     clearDebounce();
-    sendIfNew(normalize(accumulatedRef.current));
+    const combined = mergeOverlap(accumulatedRef.current, interimRef.current);
+    sendIfNew(normalize(combined));
     accumulatedRef.current = '';
     interimRef.current = '';
     setTranscript('');
@@ -162,7 +168,7 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
     clearDebounce();
     debounceRef.current = setTimeout(() => {
       flushAndSend();
-    }, SILENCE_DEBOUNCE_MS);
+    }, silenceDebounceMs);
   };
 
   const friendlyError = (err) => {
@@ -550,7 +556,8 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
           if (isManualStopRef.current) {
             isManualStopRef.current = false;
             clearDebounce();
-            sendIfNew(normalize(accumulatedRef.current));
+            const combined = mergeOverlap(accumulatedRef.current, interimRef.current);
+            sendIfNew(normalize(combined));
             accumulatedRef.current = '';
             interimRef.current = '';
             setTranscript('');
@@ -706,8 +713,11 @@ const useSpeechRecognition = (language = 'en-IN', onTranscriptComplete = null, o
     clearWebRestart();
 
     if (Platform.OS === 'web') {
-      sendIfNew(normalize(accumulatedRef.current));
+      const combined = mergeOverlap(accumulatedRef.current, interimRef.current);
+      sendIfNew(normalize(combined));
       accumulatedRef.current = '';
+      interimRef.current = '';
+      setTranscript('');
       if (recognitionRef.current) {
         try { recognitionRef.current.stop(); } catch (_) { }
         recognitionRef.current = null;

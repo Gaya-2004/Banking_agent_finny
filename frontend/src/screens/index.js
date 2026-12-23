@@ -39,5 +39,7 @@ export { default as SupportScreen } from './SupportScreen';
 export { default as AboutScreen } from './AboutScreen';
 export { default as SettingsScreen } from './SettingsScreen';
 export { default as MyWalletScreen } from './MyWalletScreen';
+export { default as LegacyLoginPage } from './LegacyLoginPage';
+export { default as LegacyRegisterPage } from './LegacyRegisterPage';
 
 

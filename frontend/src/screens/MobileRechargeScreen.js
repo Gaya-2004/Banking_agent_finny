@@ -94,8 +94,12 @@ export default function MobileRechargeScreen() {
   useEffect(() => {
     rechargeHandlerRef.current = {
       phoneNumber,
+      setPhoneNumber,
       detectedOperator,
+      setDetectedOperator,
+      setActiveTab,
       selectedPlan,
+      setSelectedPlan,
       selectedAccount,
       setSuccessMsg,
       setErrorMsg,
@@ -113,6 +117,14 @@ export default function MobileRechargeScreen() {
 
   useEffect(() => {
     if (!registerScreenHandler) return;
+
+    const inferOperatorKey = (phone) => {
+      const prefix = String(phone || '').substring(0, 2);
+      if (['98', '99', '97', '96'].includes(prefix)) return 'AIRTEL';
+      if (['90', '91', '92', '70', '77'].includes(prefix)) return 'JIO';
+      if (['88', '89', '95', '78', '79'].includes(prefix)) return 'VI';
+      return 'BSNL';
+    };
 
     const handler = async (data) => {
       const h = rechargeHandlerRef.current;
@@ -138,7 +150,52 @@ export default function MobileRechargeScreen() {
         return { handled: true };
       }
 
-      const isPayIntent = /\b(?:pay|confirm|proceed|yes|recharge|pay bill|pay now)\b/i.test(data.text || '');
+      // Apply voice or agent-extracted mobile recharge fields directly into the UI
+      const incomingPhone = data.prefilledPhone ||
+        (typeof data.text === 'string' && data.text.replace(/(?<=\d)\s+(?=\d)/g, '').match(/\b([6-9]\d{9})\b/)?.[1]) ||
+        null;
+      const incomingOp = data.prefilledOperator && OPERATORS[data.prefilledOperator.toUpperCase()]
+        ? data.prefilledOperator.toUpperCase()
+        : null;
+      const incomingAmount = data.prefilledAmount ? Number(data.prefilledAmount) : null;
+
+      let activeOp = h.detectedOperator;
+      let updatedAny = false;
+
+      if (incomingPhone && /^\d{10}$/.test(incomingPhone)) {
+        h.setPhoneNumber(incomingPhone);
+        updatedAny = true;
+        if (!incomingOp && !activeOp) {
+          const inferred = inferOperatorKey(incomingPhone);
+          activeOp = OPERATORS[inferred];
+          h.setDetectedOperator(activeOp);
+        }
+      }
+
+      if (incomingOp && OPERATORS[incomingOp]) {
+        activeOp = OPERATORS[incomingOp];
+        h.setDetectedOperator(activeOp);
+        updatedAny = true;
+      }
+
+      if (incomingAmount && activeOp) {
+        const opPlans = PLANS[activeOp.code] || [];
+        const matchedPlan = opPlans.find(p => p.price === incomingAmount);
+        if (matchedPlan) {
+          h.setActiveTab(matchedPlan.type);
+          h.setSelectedPlan(matchedPlan);
+          h.setErrorMsg('');
+          h.setSuccessMsg('');
+          h.setCheckoutModalVisible(true);
+          updatedAny = true;
+        }
+      }
+
+      if (data.action === 'sync_from_agent') {
+        return { handled: true };
+      }
+
+      const isPayIntent = /\b(?:pay|confirm|proceed|yes|recharge now|pay bill|pay now)\b/i.test(data.text || '');
       if (isPayIntent && h.selectedPlan) {
         return {
           handled: true,
@@ -155,6 +212,19 @@ export default function MobileRechargeScreen() {
             }
           }
         };
+      }
+
+      if (updatedAny) {
+        const currentPhone = incomingPhone || h.phoneNumber;
+        const opLabel = activeOp?.name || '';
+        const speech = h.selectedPlan || (incomingAmount && activeOp && PLANS[activeOp.code]?.some(p => p.price === incomingAmount))
+          ? `Selected ${opLabel} ₹${incomingAmount} plan for ${currentPhone}. Say pay or confirm to proceed.`
+          : currentPhone && opLabel
+          ? `Entered ${currentPhone} for ${opLabel}. Please pick a recharge plan below or say the plan amount.`
+          : currentPhone
+          ? `Entered mobile number ${currentPhone}.`
+          : `Selected ${opLabel} operator. Please say your 10-digit mobile number.`;
+        return { handled: true, speech };
       }
 
       return { handled: false };
@@ -188,30 +258,29 @@ export default function MobileRechargeScreen() {
     loadAccounts();
   }, [userId, token]);
 
-  // Handle prefilled params from navigation
+  // Handle prefilled params from navigation or agent ui_action updates
   useEffect(() => {
     const prefilledPhone = route?.params?.prefilledPhone;
     const prefilledOperator = route?.params?.prefilledOperator;
 
     if (prefilledPhone) {
       setPhoneNumber(prefilledPhone);
-      if (prefilledOperator) {
-        setDetectedOperator(OPERATORS[prefilledOperator]);
-      } else {
-        setCarrierLoading(true);
-        // Run standard detection logic based on prefix
-        const prefix = prefilledPhone.substring(0, 2);
-        let opKey = 'BSNL';
-        if (['98', '99', '97', '96'].includes(prefix)) {
-          opKey = 'AIRTEL';
-        } else if (['90', '91', '92', '70', '77'].includes(prefix)) {
-          opKey = 'JIO';
-        } else if (['88', '89', '95', '78', '79'].includes(prefix)) {
-          opKey = 'VI';
-        }
-        setDetectedOperator(OPERATORS[opKey]);
-        setCarrierLoading(false);
+    }
+
+    if (prefilledOperator && OPERATORS[String(prefilledOperator).toUpperCase()]) {
+      setDetectedOperator(OPERATORS[String(prefilledOperator).toUpperCase()]);
+    } else if (prefilledPhone && !detectedOperator) {
+      const prefix = prefilledPhone.substring(0, 2);
+      let opKey = 'BSNL';
+      if (['98', '99', '97', '96'].includes(prefix)) {
+        opKey = 'AIRTEL';
+      } else if (['90', '91', '92', '70', '77'].includes(prefix)) {
+        opKey = 'JIO';
+      } else if (['88', '89', '95', '78', '79'].includes(prefix)) {
+        opKey = 'VI';
       }
+      setDetectedOperator(OPERATORS[opKey]);
+      setCarrierLoading(false);
     }
   }, [route?.params?.prefilledPhone, route?.params?.prefilledOperator]);
 

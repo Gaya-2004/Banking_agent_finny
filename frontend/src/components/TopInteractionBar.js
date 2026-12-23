@@ -114,7 +114,14 @@ export default function TopInteractionBar() {
 
   // Screen guards live below every hook so the hook order stays stable across renders.
   // Voice is disabled during auth, and ChatScreen carries its own composer.
-  if (currentScreen === 'Chat' || currentScreen === 'Login' || currentScreen === 'SessionTimeout') {
+  if (
+    currentScreen === 'Chat' ||
+    currentScreen === 'Login' ||
+    currentScreen === 'Register' ||
+    currentScreen === 'LegacyLogin' ||
+    currentScreen === 'LegacyRegister' ||
+    currentScreen === 'SessionTimeout'
+  ) {
     return null;
   }
 
